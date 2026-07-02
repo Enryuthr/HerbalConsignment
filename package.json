@@ -7,11 +7,13 @@
     "test": "node tests/report.test.js && node tests/sales-delete.test.js"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.47.10",
+    "@tailwindcss/vite": "^4.3.2",
     "@vitejs/plugin-react": "^4.3.4",
-    "vite": "^6.0.7",
+    "lucide-react": "^1.23.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "@supabase/supabase-js": "^2.47.10"
-  },
-  "devDependencies": {}
+    "tailwindcss": "^4.3.2",
+    "vite": "^6.0.7"
+  }
 }
