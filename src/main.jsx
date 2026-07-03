@@ -395,7 +395,7 @@ function Deliveries({ data, run, userId }) {
       closeForm={closeForm}
       form={<DeliveryForm data={data} edit={edit} clear={closeForm} onSave={(item) => run(() => saveDelivery(item, userId), "Delivery saved.")} />}
       filter={<Lookup label="Filter deliveries by pharmacy" value={filter} set={setFilter} options={data.pharmacies} placeholder="All pharmacies" />}
-      table={<Table headers={["ID", "Date", "Pharmacy", "Products sent", "Notes", "Action"]} rows={rows} render={(row) => [
+      table={<Table className="delivery-table" headers={["ID", "Date", "Pharmacy", "Products sent", "Notes", "Action"]} rows={rows} render={(row) => [
         row.code,
         row.date,
         pharmacyName(data, row.pharmacy_id),
@@ -545,9 +545,9 @@ function Reports({ data, filters, setFilters }) {
       </section>
       <section className="cards">{summary.map(([label, value]) => <Metric key={label} label={label} value={value} />)}</section>
       <h3>Stock Report</h3>
-      <Table headers={["Pharmacy", "Product", "Last stock", "Sent", "Sold", "Remaining"]} rows={stockRows} render={(row) => [row.pharmacy, row.product, row.last_stock, row.sent, row.sold, row.remaining]} />
+      <Table mobileCards={false} headers={["Pharmacy", "Product", "Last stock", "Sent", "Sold", "Remaining"]} rows={stockRows} render={(row) => [row.pharmacy, row.product, row.last_stock, row.sent, row.sold, row.remaining]} />
       <h3>Pharmacy Money</h3>
-      <Table headers={["Pharmacy", "Sales value", "Payment received", "Unpaid balance", "Capital cost", "Profit", "Cash earned"]} rows={moneyRows} render={(row) => [row.pharmacy, money.format(row.omzet), money.format(row.paid), money.format(row.balance), money.format(row.modal), money.format(row.profit), money.format(row.cash_earned)]} />
+      <Table mobileCards={false} headers={["Pharmacy", "Sales value", "Payment received", "Unpaid balance", "Capital cost", "Profit", "Cash earned"]} rows={moneyRows} render={(row) => [row.pharmacy, money.format(row.omzet), money.format(row.paid), money.format(row.balance), money.format(row.modal), money.format(row.profit), money.format(row.cash_earned)]} />
     </>
   );
 }
@@ -794,8 +794,9 @@ function DeleteButton({ onClick, label = "Delete" }) {
   return <button className="danger icon-button" aria-label={label} title={label} onClick={onClick}><Trash2 /></button>;
 }
 
-function Table({ headers, rows, render }) {
-  return <div className="table-wrap"><table><thead><tr><th>#</th>{headers.map((header) => <th key={header}>{header}</th>)}</tr></thead><tbody>{rows.length ? rows.map((row, index) => <tr key={row.id || `${row.pharmacy_id}-${row.product_id}-${index}`}><td>{index + 1}</td>{render(row).map((cell, cellIndex) => <td key={cellIndex}>{cell}</td>)}</tr>) : <tr><td colSpan={headers.length + 1} className="empty"><span>No data yet.</span></td></tr>}</tbody></table></div>;
+function Table({ headers, rows, render, className = "", mobileCards = true }) {
+  const classes = ["table-wrap", mobileCards && "mobile-cards", className].filter(Boolean).join(" ");
+  return <div className={classes}><table><thead><tr><th>#</th>{headers.map((header) => <th key={header}>{header}</th>)}</tr></thead><tbody>{rows.length ? rows.map((row, index) => <tr key={row.id || `${row.pharmacy_id}-${row.product_id}-${index}`}><td data-label="#">{index + 1}</td>{render(row).map((cell, cellIndex) => <td key={cellIndex} data-label={headers[cellIndex]}>{cell}</td>)}</tr>) : <tr><td colSpan={headers.length + 1} className="empty"><span>No data yet.</span></td></tr>}</tbody></table></div>;
 }
 
 function Metric({ label, value, icon: Icon, tone = "neutral", featured = false }) {
