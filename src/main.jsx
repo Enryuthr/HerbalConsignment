@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import {
   BarChart3,
@@ -864,8 +865,13 @@ function CrudPage({ title, form, table, search, query, setQuery, searchOptions =
 }
 
 function Dialog({ title, open, onClose, children }) {
+  useEffect(() => {
+    if (!open) return;
+    document.body.classList.add("dialog-open");
+    return () => document.body.classList.remove("dialog-open");
+  }, [open]);
   if (!open) return null;
-  return <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose?.(); }}>
+  return createPortal(<div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose?.(); }}>
     <section className="dialog-panel" role="dialog" aria-modal="true" aria-label={title}>
       <div className="dialog-head">
         <div>
@@ -876,7 +882,7 @@ function Dialog({ title, open, onClose, children }) {
       </div>
       {children}
     </section>
-  </div>;
+  </div>, document.body);
 }
 
 function FormGrid({ children, onSubmit }) {
