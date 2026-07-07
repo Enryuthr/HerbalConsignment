@@ -41,12 +41,13 @@ import "../styles.css";
 const THEME_KEY = "herbal_theme";
 const APP_VERSION = "2026-06-25.2";
 const money = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
-const ownerTabs = ["Dashboard", "Products", "Pharmacies", "Deliveries", "Sales", "Payments", "Expenses", "Reports", "Team", "Audit"];
-const salespersonTabs = ["Deliveries", "Sales", "Payments"];
+const ownerTabs = ["Dashboard", "Products", "Pharmacies", "Inventory", "Deliveries", "Sales", "Payments", "Expenses", "Reports", "Team", "Audit"];
+const salespersonTabs = ["Inventory", "Deliveries", "Sales", "Payments"];
 const tabIcons = {
   Dashboard: LayoutDashboard,
   Products: Package,
   Pharmacies: Building2,
+  Inventory: Package,
   Deliveries: Truck,
   Sales: CircleDollarSign,
   Payments: WalletCards,
@@ -188,6 +189,7 @@ function Tracker({ user, theme, toggleTheme }) {
         {isOwner && <section className="tab-page" hidden={activeTab !== "Dashboard"}><Dashboard data={data} filters={filters} setFilters={setFilters} insight={insight} setInsight={setInsight} /></section>}
         {isOwner && <section className="tab-page" hidden={activeTab !== "Products"}><Products data={data} run={run} userId={user.id} businessId={business?.id} /></section>}
         {isOwner && <section className="tab-page" hidden={activeTab !== "Pharmacies"}><Pharmacies data={data} run={run} userId={user.id} businessId={business?.id} /></section>}
+        <section className="tab-page" hidden={activeTab !== "Inventory"}><Inventory data={data} /></section>
         <section className="tab-page" hidden={activeTab !== "Deliveries"}><Deliveries data={data} run={run} userId={user.id} businessId={business?.id} defaultPharmacyId={quickPharmacyId} quickActionKey={quickAction.tab === "Deliveries" ? quickAction.key : 0} canCreate canManage={isOwner} /></section>
         <section className="tab-page" hidden={activeTab !== "Sales"}><Sales data={data} run={run} userId={user.id} businessId={business?.id} defaultPharmacyId={quickPharmacyId} quickActionKey={quickAction.tab === "Sales" ? quickAction.key : 0} canDelete={isOwner} /></section>
         <section className="tab-page" hidden={activeTab !== "Payments"}><Payments data={data} run={run} userId={user.id} businessId={business?.id} defaultPharmacyId={quickPharmacyId} quickActionKey={quickAction.tab === "Payments" ? quickAction.key : 0} canDelete={isOwner} /></section>
@@ -350,6 +352,7 @@ function Products({ data, run, userId, businessId }) {
       search="Search product or supplier"
       query={query}
       setQuery={setQuery}
+      searchOptions={data.products.flatMap((row) => [row.name, row.supplier_name, row.code])}
       form={<ProductForm data={data} edit={edit} clear={closeForm} onSave={(item) => run(() => saveProduct(item, userId, businessId), "Product saved.")} />}
       table={<Table headers={["ID", "Product", "Supplier", "Modal", "Selling", "Notes", "Action"]} rows={rows} render={(row) => [
         row.code, row.name, row.supplier_name, money.format(row.purchase_price), money.format(row.selling_price), row.notes,
@@ -401,6 +404,7 @@ function Pharmacies({ data, run, userId, businessId }) {
       search="Search pharmacy, contact, or phone"
       query={query}
       setQuery={setQuery}
+      searchOptions={data.pharmacies.flatMap((row) => [row.name, row.contact_person, row.phone_number, row.code])}
       form={<PharmacyForm data={data} edit={edit} clear={closeForm} onSave={(item) => run(() => savePharmacy(item, userId, businessId), "Pharmacy saved.")} />}
       table={<Table headers={["ID", "Pharmacy", "Address", "Contact", "Phone", "Notes", "Action"]} rows={rows} render={(row) => [
         row.code, row.name, row.address, row.contact_person, row.phone_number, row.notes,
@@ -426,6 +430,37 @@ function PharmacyForm({ data, edit, clear, onSave }) {
     <Field label="Notes" value={form.notes} set={(notes) => setForm({ ...form, notes })} wide textarea />
     <Actions editing={Boolean(edit)} clear={cancel} disabled={saving} />
   </FormGrid>;
+}
+
+function Inventory({ data }) {
+  const [query, setQuery] = useState("");
+  const search = lookupText(query);
+  const stockRows = stockReportRows(data, {}, false);
+  const stockByProductPharmacy = new Map(stockRows.map((row) => [`${row.product_id}|${row.pharmacy_id}`, row.remaining]));
+  const productRows = data.products
+    .filter((product) => !search || lookupText(product.name).includes(search))
+    .sort(byName)
+    .flatMap((product) => data.pharmacies.slice().sort(byCode).map((pharmacy) => ({
+      id: `${product.id}-${pharmacy.id}`,
+      product: product.name,
+      pharmacy: pharmacy.name,
+      remaining: stockByProductPharmacy.get(`${product.id}|${pharmacy.id}`) || 0,
+    })));
+  const rows = search ? productRows : stockRows.filter((row) => row.remaining > 0);
+  const totalInventory = rows.reduce((total, row) => total + row.remaining, 0);
+  return <>
+    <section className="panel toolbar-panel">
+      <div className="section-head">
+        <div>
+          <span className="eyebrow">Stock</span>
+          <h3>Inventory</h3>
+        </div>
+      </div>
+    </section>
+    <section className="filters"><Field label="Search product" type="search" value={query} set={setQuery} options={data.products.map((row) => row.name)} /></section>
+    <section className="cards"><Metric label={search ? "Total matching inventory" : "Total inventory"} value={totalInventory} /></section>
+    <Table headers={["Product", "Pharmacy", "Inventory"]} rows={rows} render={(row) => [row.product, row.pharmacy, row.remaining]} />
+  </>;
 }
 
 function Deliveries({ data, run, userId, businessId, defaultPharmacyId = "", quickActionKey = 0, canCreate = true, canManage = true }) {
@@ -810,7 +845,7 @@ function ShellMessage({ title, text, children, theme, toggleTheme }) {
   </div>;
 }
 
-function CrudPage({ title, form, table, search, query, setQuery, filter, actionLabel = "Add", formTitle = title, formOpen = false, onAdd, closeForm }) {
+function CrudPage({ title, form, table, search, query, setQuery, searchOptions = [], filter, actionLabel = "Add", formTitle = title, formOpen = false, onAdd, closeForm }) {
   return <>
     <section className="panel toolbar-panel">
       <div className="section-head">
@@ -823,7 +858,7 @@ function CrudPage({ title, form, table, search, query, setQuery, filter, actionL
       {!onAdd && form}
     </section>
     {onAdd && <Dialog title={formTitle} open={formOpen} onClose={closeForm}>{form}</Dialog>}
-    {(search || filter) && <section className="filters">{search && <Field label={search} type="search" value={query} set={setQuery} />}{filter}</section>}
+    {(search || filter) && <section className="filters">{search && <Field label={search} type="search" value={query} set={setQuery} options={searchOptions} />}{filter}</section>}
     {table}
   </>;
 }
@@ -867,9 +902,15 @@ function useSubmitLock() {
   return [saving, submit];
 }
 
-function Field({ label, value, set, type = "text", required = false, wide = false, textarea = false }) {
+function Field({ label, value, set, type = "text", required = false, wide = false, textarea = false, options = [] }) {
   const Tag = textarea ? "textarea" : "input";
-  return <label className={wide ? "wide" : ""}>{label}<Tag type={type} value={value || ""} onChange={(event) => set(event.target.value)} required={required} /></label>;
+  const [open, setOpen] = useState(false);
+  const choices = [...new Set(options.filter(Boolean).map(String))].sort(byText);
+  const suggestions = choices.filter((choice) => lookupText(choice).includes(lookupText(value))).slice(0, 8);
+  const className = [wide && "wide", choices.length && "lookup"].filter(Boolean).join(" ");
+  return <label className={className}>{label}<Tag type={type} value={value || ""} onFocus={() => setOpen(true)} onChange={(event) => { set(event.target.value); setOpen(true); }} onBlur={() => setOpen(false)} required={required} />
+    {open && suggestions.length > 0 && <div className="lookup-options">{suggestions.map((choice) => <button type="button" key={choice} onMouseDown={(event) => { event.preventDefault(); set(choice); setOpen(false); }}><span>{choice}</span></button>)}</div>}
+  </label>;
 }
 
 function Lookup({ label, value, set, options, placeholder = "Choose", required = false }) {
