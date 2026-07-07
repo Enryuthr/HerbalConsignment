@@ -7,6 +7,9 @@ export const emptyData = () => ({
   salesItems: [],
   payments: [],
   expenses: [],
+  businessMembers: [],
+  businessInvites: [],
+  auditLogs: [],
 });
 
 export function today() {
@@ -32,6 +35,9 @@ export function normalizeData(data) {
     salesItems: (data.salesItems || []).map((row) => ({ ...row, quantity_sold: Number(row.quantity_sold || 0) })),
     payments: (data.payments || []).map((row) => ({ ...row, amount_paid: Number(row.amount_paid || 0) })),
     expenses: (data.expenses || []).map((row) => ({ ...row, amount: Number(row.amount || 0) })),
+    businessMembers: data.businessMembers || [],
+    businessInvites: data.businessInvites || [],
+    auditLogs: data.auditLogs || [],
   };
 }
 

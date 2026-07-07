@@ -4,6 +4,7 @@ import {
   BarChart3,
   Building2,
   CircleDollarSign,
+  ClipboardList,
   LayoutDashboard,
   Leaf,
   LogOut,
@@ -16,6 +17,7 @@ import {
   Sun,
   Trash2,
   Truck,
+  Users,
   WalletCards,
   X,
 } from "lucide-react";
@@ -39,7 +41,8 @@ import "../styles.css";
 const THEME_KEY = "herbal_theme";
 const APP_VERSION = "2026-06-25.2";
 const money = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
-const tabs = ["Dashboard", "Products", "Pharmacies", "Deliveries", "Sales", "Payments", "Expenses", "Reports"];
+const ownerTabs = ["Dashboard", "Products", "Pharmacies", "Deliveries", "Sales", "Payments", "Expenses", "Reports", "Team", "Audit"];
+const salespersonTabs = ["Deliveries", "Sales", "Payments"];
 const tabIcons = {
   Dashboard: LayoutDashboard,
   Products: Package,
@@ -49,6 +52,8 @@ const tabIcons = {
   Payments: WalletCards,
   Expenses: ReceiptText,
   Reports: BarChart3,
+  Team: Users,
+  Audit: ClipboardList,
 };
 const insightLabels = {
   topProducts: "Top selling products",
@@ -105,30 +110,56 @@ function initialTheme() {
 function Tracker({ user, theme, toggleTheme }) {
   const [activeTab, setActiveTab] = useState("Dashboard");
   const [data, setData] = useState(emptyData());
+  const [business, setBusiness] = useState(null);
+  const [role, setRole] = useState("");
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
   const [loadError, setLoadError] = useState("");
   const [filters, setFilters] = useState({ month: today().slice(0, 7), pharmacyId: "", startDate: "", endDate: "" });
   const [insight, setInsight] = useState("topProducts");
+  const [quickPharmacyId, setQuickPharmacyId] = useState("");
+  const [quickAction, setQuickAction] = useState({ tab: "", key: 0 });
+  const ownerVisibleTabs = business?.id ? ownerTabs : ownerTabs.filter((tab) => tab !== "Team");
+  const visibleTabs = role ? (role === "salesperson" ? salespersonTabs : ownerVisibleTabs) : [];
+  const isOwner = role === "owner";
 
-  async function refresh() {
-    setLoading(true);
+  async function refresh({ quiet = false } = {}) {
+    if (!quiet) setLoading(true);
     try {
-      setData(normalizeData(await loadAll()));
+      const context = await loadBusinessContext(user);
+      setBusiness(context.business);
+      setRole(context.role);
+      setData(normalizeData(await loadAll(context.business?.id, context.role)));
       setLoadError("");
     } catch (error) {
       setLoadError(friendlySupabaseError(error));
       toast(setMessage, error.message);
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
   }
 
   useEffect(() => {
+    setData(emptyData());
+    setBusiness(null);
+    setRole("");
     refresh();
-  }, []);
+    const sync = () => refresh({ quiet: true });
+    window.addEventListener("focus", sync);
+    const timer = setInterval(() => {
+      if (!document.hidden) sync();
+    }, 30000);
+    return () => {
+      window.removeEventListener("focus", sync);
+      clearInterval(timer);
+    };
+  }, [user.id]);
 
-  const hasData = Object.values(data).some((rows) => rows.length);
+  useEffect(() => {
+    if (visibleTabs.length && !visibleTabs.includes(activeTab)) setActiveTab(visibleTabs[0]);
+  }, [activeTab, visibleTabs.join("|")]);
+
+  const hasData = Object.entries(data).some(([key, rows]) => key !== "businessMembers" && rows.length);
 
   async function run(action, success = "Saved.") {
     try {
@@ -142,26 +173,34 @@ function Tracker({ user, theme, toggleTheme }) {
     }
   }
 
+  function openQuick(tab) {
+    setActiveTab(tab);
+    setQuickAction({ tab, key: Date.now() });
+  }
+
   return (
     <div className="app">
-      <AppSidebar user={user} activeTab={activeTab} setActiveTab={setActiveTab} />
+      <AppSidebar user={user} tabs={visibleTabs} activeTab={activeTab} setActiveTab={setActiveTab} />
       <main className="content">
         <Topbar activeTab={activeTab} loading={loading} hasData={hasData} message={message} theme={theme} toggleTheme={toggleTheme} />
         {loadError && <section className="error-panel"><strong>Supabase load failed.</strong><span>{loadError}</span></section>}
-        <section className="tab-page" hidden={activeTab !== "Dashboard"}><Dashboard data={data} filters={filters} setFilters={setFilters} insight={insight} setInsight={setInsight} /></section>
-        <section className="tab-page" hidden={activeTab !== "Products"}><Products data={data} run={run} userId={user.id} /></section>
-        <section className="tab-page" hidden={activeTab !== "Pharmacies"}><Pharmacies data={data} run={run} userId={user.id} /></section>
-        <section className="tab-page" hidden={activeTab !== "Deliveries"}><Deliveries data={data} run={run} userId={user.id} /></section>
-        <section className="tab-page" hidden={activeTab !== "Sales"}><Sales data={data} run={run} userId={user.id} /></section>
-        <section className="tab-page" hidden={activeTab !== "Payments"}><Payments data={data} run={run} userId={user.id} /></section>
-        <section className="tab-page" hidden={activeTab !== "Expenses"}><Expenses data={data} run={run} userId={user.id} /></section>
-        <section className="tab-page" hidden={activeTab !== "Reports"}><Reports data={data} filters={filters} setFilters={setFilters} /></section>
+        {role === "salesperson" && <SalespersonWorkflow data={data} userId={user.id} pharmacyId={quickPharmacyId} setPharmacyId={setQuickPharmacyId} openQuick={openQuick} />}
+        {isOwner && <section className="tab-page" hidden={activeTab !== "Dashboard"}><Dashboard data={data} filters={filters} setFilters={setFilters} insight={insight} setInsight={setInsight} /></section>}
+        {isOwner && <section className="tab-page" hidden={activeTab !== "Products"}><Products data={data} run={run} userId={user.id} businessId={business?.id} /></section>}
+        {isOwner && <section className="tab-page" hidden={activeTab !== "Pharmacies"}><Pharmacies data={data} run={run} userId={user.id} businessId={business?.id} /></section>}
+        <section className="tab-page" hidden={activeTab !== "Deliveries"}><Deliveries data={data} run={run} userId={user.id} businessId={business?.id} defaultPharmacyId={quickPharmacyId} quickActionKey={quickAction.tab === "Deliveries" ? quickAction.key : 0} canCreate canManage={isOwner} /></section>
+        <section className="tab-page" hidden={activeTab !== "Sales"}><Sales data={data} run={run} userId={user.id} businessId={business?.id} defaultPharmacyId={quickPharmacyId} quickActionKey={quickAction.tab === "Sales" ? quickAction.key : 0} canDelete={isOwner} /></section>
+        <section className="tab-page" hidden={activeTab !== "Payments"}><Payments data={data} run={run} userId={user.id} businessId={business?.id} defaultPharmacyId={quickPharmacyId} quickActionKey={quickAction.tab === "Payments" ? quickAction.key : 0} canDelete={isOwner} /></section>
+        {isOwner && <section className="tab-page" hidden={activeTab !== "Expenses"}><Expenses data={data} run={run} userId={user.id} businessId={business?.id} /></section>}
+        {isOwner && <section className="tab-page" hidden={activeTab !== "Reports"}><Reports data={data} filters={filters} setFilters={setFilters} /></section>}
+        {isOwner && <section className="tab-page" hidden={activeTab !== "Team"}><Team data={data} run={run} userId={user.id} userEmail={user.email} businessId={business?.id} /></section>}
+        {isOwner && <section className="tab-page" hidden={activeTab !== "Audit"}><Audit data={data} /></section>}
       </main>
     </div>
   );
 }
 
-function AppSidebar({ user, activeTab, setActiveTab }) {
+function AppSidebar({ user, tabs, activeTab, setActiveTab }) {
   return <aside className="sidebar">
     <div className="brand-block">
       <div className="brand-mark"><Leaf /></div>
@@ -260,7 +299,34 @@ function Dashboard({ data, filters, setFilters, insight, setInsight }) {
   );
 }
 
-function Products({ data, run, userId }) {
+function SalespersonWorkflow({ data, userId, pharmacyId, setPharmacyId, openQuick }) {
+  const mine = dailySummaryRows(data, today()).find((row) => row.user_id === userId);
+  const stockRows = stockReportRows(data, {}, false)
+    .filter((row) => row.pharmacy_id === pharmacyId && row.remaining > 0)
+    .sort((a, b) => b.remaining - a.remaining);
+  return <section className="panel quick-work">
+    <div>
+      <span className="eyebrow">Today</span>
+      <h3>Work by pharmacy</h3>
+    </div>
+    <Lookup label="Pharmacy" value={pharmacyId} set={setPharmacyId} options={data.pharmacies} placeholder="Choose pharmacy" />
+    <div className="quick-actions">
+      <button type="button" disabled={!pharmacyId} onClick={() => openQuick("Sales")}><CircleDollarSign /> <span>Sale</span></button>
+      <button type="button" disabled={!pharmacyId} onClick={() => openQuick("Payments")}><WalletCards /> <span>Payment</span></button>
+      <button type="button" disabled={!pharmacyId} onClick={() => openQuick("Deliveries")}><Truck /> <span>Delivery</span></button>
+    </div>
+    {pharmacyId && <div className="quick-stock">
+      {stockRows.length ? stockRows.map((row) => <span key={`${row.pharmacy_id}-${row.product_id}`}><b>{row.remaining}</b>{row.product}</span>) : <span className="muted">No stock at this pharmacy yet.</span>}
+    </div>}
+    {mine && <div className="quick-stock">
+      <span><b>{mine.deliveries}</b>deliveries today</span>
+      <span><b>{mine.sales}</b>sales today</span>
+      <span><b>{money.format(mine.payments)}</b>payments today</span>
+    </div>}
+  </section>;
+}
+
+function Products({ data, run, userId, businessId }) {
   const [query, setQuery] = useState("");
   const [edit, setEdit] = useState(null);
   const [formOpen, setFormOpen] = useState(false);
@@ -284,10 +350,10 @@ function Products({ data, run, userId }) {
       search="Search product or supplier"
       query={query}
       setQuery={setQuery}
-      form={<ProductForm data={data} edit={edit} clear={closeForm} onSave={(item) => run(() => saveProduct(item, userId), "Product saved.")} />}
+      form={<ProductForm data={data} edit={edit} clear={closeForm} onSave={(item) => run(() => saveProduct(item, userId, businessId), "Product saved.")} />}
       table={<Table headers={["ID", "Product", "Supplier", "Modal", "Selling", "Notes", "Action"]} rows={rows} render={(row) => [
         row.code, row.name, row.supplier_name, money.format(row.purchase_price), money.format(row.selling_price), row.notes,
-        <RowActions onEdit={() => openForm(row)} onDelete={() => run(() => removeProduct(row.id), "Product deleted.")} />,
+        <RowActions onEdit={() => openForm(row)} onDelete={() => run(() => removeProduct(row, businessId, userId), "Product deleted.")} />,
       ]} />}
     />
   );
@@ -301,15 +367,7 @@ function ProductForm({ data, edit, clear, onSave }) {
     setForm(blankProduct(data));
     clear?.();
   }
-  async function save() {
-    if (edit && form.pharmacy_id !== edit.pharmacy_id) {
-      const from = pharmacyName(data, edit.pharmacy_id);
-      const to = pharmacyName(data, form.pharmacy_id);
-      if (!confirm(`Move this whole delivery from ${from} to ${to}?`)) return { ok: false };
-    }
-    return onSave(form);
-  }
-  return <FormGrid onSubmit={() => submit(save, cancel)}>
+  return <FormGrid onSubmit={() => submit(() => onSave(form), cancel)}>
     <Field label="Product name" value={form.name} set={(name) => setForm({ ...form, name })} required />
     <Field label="Supplier" value={form.supplier_name} set={(supplier_name) => setForm({ ...form, supplier_name })} />
     <Field label="Purchase price / modal" type="number" value={form.purchase_price} set={(purchase_price) => setForm({ ...form, purchase_price })} required />
@@ -319,7 +377,7 @@ function ProductForm({ data, edit, clear, onSave }) {
   </FormGrid>;
 }
 
-function Pharmacies({ data, run, userId }) {
+function Pharmacies({ data, run, userId, businessId }) {
   const [query, setQuery] = useState("");
   const [edit, setEdit] = useState(null);
   const [formOpen, setFormOpen] = useState(false);
@@ -343,10 +401,10 @@ function Pharmacies({ data, run, userId }) {
       search="Search pharmacy, contact, or phone"
       query={query}
       setQuery={setQuery}
-      form={<PharmacyForm data={data} edit={edit} clear={closeForm} onSave={(item) => run(() => savePharmacy(item, userId), "Pharmacy saved.")} />}
+      form={<PharmacyForm data={data} edit={edit} clear={closeForm} onSave={(item) => run(() => savePharmacy(item, userId, businessId), "Pharmacy saved.")} />}
       table={<Table headers={["ID", "Pharmacy", "Address", "Contact", "Phone", "Notes", "Action"]} rows={rows} render={(row) => [
         row.code, row.name, row.address, row.contact_person, row.phone_number, row.notes,
-        <RowActions onEdit={() => openForm(row)} onDelete={() => run(() => removePharmacy(row.id), "Pharmacy deleted.")} />,
+        <RowActions onEdit={() => openForm(row)} onDelete={() => run(() => removePharmacy(row, businessId, userId), "Pharmacy deleted.")} />,
       ]} />}
     />
   );
@@ -370,13 +428,14 @@ function PharmacyForm({ data, edit, clear, onSave }) {
   </FormGrid>;
 }
 
-function Deliveries({ data, run, userId }) {
+function Deliveries({ data, run, userId, businessId, defaultPharmacyId = "", quickActionKey = 0, canCreate = true, canManage = true }) {
   const [filter, setFilter] = useState("");
   const [edit, setEdit] = useState(null);
   const [formOpen, setFormOpen] = useState(false);
   const rows = data.deliveryBatches
     .filter((row) => !filter || row.pharmacy_id === filter)
     .sort(byCode);
+  const headers = canManage ? ["ID", "Date", "Pharmacy", "Products sent", "Created by", "Notes", "Action"] : ["ID", "Date", "Pharmacy", "Products sent", "Notes"];
   function closeForm() {
     setFormOpen(false);
     setEdit(null);
@@ -385,36 +444,43 @@ function Deliveries({ data, run, userId }) {
     setEdit(row);
     setFormOpen(true);
   }
+  useEffect(() => {
+    if (quickActionKey) openForm();
+  }, [quickActionKey]);
   return (
     <CrudPage
       title="Consignment Delivery"
       actionLabel="Add delivery"
       formTitle={edit ? "Edit delivery" : "Add delivery"}
       formOpen={formOpen}
-      onAdd={() => openForm()}
+      onAdd={canCreate ? () => openForm() : undefined}
       closeForm={closeForm}
-      form={<DeliveryForm data={data} edit={edit} clear={closeForm} onSave={(item) => run(() => saveDelivery(item, userId), "Delivery saved.")} />}
+      form={canCreate ? <DeliveryForm data={data} edit={edit} defaultPharmacyId={defaultPharmacyId} clear={closeForm} onSave={(item) => run(() => saveDelivery(item, userId, businessId), "Delivery saved.")} /> : null}
       filter={<Lookup label="Filter deliveries by pharmacy" value={filter} set={setFilter} options={data.pharmacies} placeholder="All pharmacies" />}
-      table={<Table className="delivery-table" headers={["ID", "Date", "Pharmacy", "Products sent", "Notes", "Action"]} rows={rows} render={(row) => [
-        row.code,
-        row.date,
-        pharmacyName(data, row.pharmacy_id),
-        <ItemList items={deliveryItemsForBatch(data, row.id).map((item) => `${productName(data, item.product_id)}: ${item.quantity_sent}`)} />,
-        row.notes,
-        <RowActions onEdit={() => openForm(row)} onDelete={() => run(() => removeDelivery(row.id), "Delivery deleted.")} />,
-      ]} />}
+      table={<Table className="delivery-table" headers={headers} rows={rows} render={(row) => {
+        const cells = [
+          row.code,
+          row.date,
+          pharmacyName(data, row.pharmacy_id),
+          <ItemList items={deliveryItemsForBatch(data, row.id).map((item) => `${productName(data, item.product_id)}: ${item.quantity_sent}`)} />,
+        ];
+        if (canManage) cells.push(creatorName(data, row.owner_id));
+        cells.push(row.notes);
+        if (canManage) cells.push(<RowActions onEdit={() => openForm(row)} onDelete={() => run(() => removeDelivery(row, userId), "Delivery deleted.")} />);
+        return cells;
+      }} />}
     />
   );
 }
 
-function DeliveryForm({ data, edit, clear, onSave }) {
-  const [form, setForm] = useState(blankDelivery(data));
+function DeliveryForm({ data, edit, defaultPharmacyId = "", clear, onSave }) {
+  const [form, setForm] = useState(blankDelivery(data, defaultPharmacyId));
   const [saving, submit] = useSubmitLock();
   useEffect(() => {
     if (edit) setForm(deliveryForEdit(data, edit));
   }, [edit?.id]);
   function cancel() {
-    setForm(blankDelivery(data));
+    setForm(blankDelivery(data, defaultPharmacyId));
     clear?.();
   }
   return <FormGrid onSubmit={() => submit(() => onSave(form), cancel)}>
@@ -426,75 +492,127 @@ function DeliveryForm({ data, edit, clear, onSave }) {
   </FormGrid>;
 }
 
-function Sales({ data, run, userId }) {
+function Sales({ data, run, userId, businessId, defaultPharmacyId = "", quickActionKey = 0, canDelete = true }) {
   const [filter, setFilter] = useState("");
+  const [edit, setEdit] = useState(null);
   const [formOpen, setFormOpen] = useState(false);
   const saleRows = sales(data).filter((row) => !filter || row.pharmacy_id === filter).sort((a, b) => byText(saleCode(data, a), saleCode(data, b)) || byText(productName(data, a.product_id), productName(data, b.product_id)));
+  const headers = canDelete ? ["ID", "Date", "Pharmacy", "Product", "Qty sold", "Omzet", "Profit", "Created by", "Notes", "Action"] : ["ID", "Date", "Pharmacy", "Product", "Qty sold", "Notes"];
+  function closeForm() {
+    setFormOpen(false);
+    setEdit(null);
+  }
+  function openForm(row = null) {
+    setEdit(row);
+    setFormOpen(true);
+  }
+  useEffect(() => {
+    if (quickActionKey) openForm();
+  }, [quickActionKey]);
   return (
     <CrudPage
       title="Sales Report"
       actionLabel="Add sale"
-      formTitle="Add sale"
+      formTitle={edit ? "Edit sale" : "Add sale"}
       formOpen={formOpen}
-      onAdd={() => setFormOpen(true)}
-      closeForm={() => setFormOpen(false)}
-      form={<SaleForm data={data} onSave={async (item) => {
-        const result = await run(() => saveSale(item, userId), "Sales report saved.");
-        if (result.ok) setFormOpen(false);
+      onAdd={() => openForm()}
+      closeForm={closeForm}
+      form={<SaleForm data={data} edit={edit} defaultPharmacyId={defaultPharmacyId} clear={closeForm} onSave={async (item) => {
+        const result = await run(() => saveSale(item, userId, businessId), "Sales report saved.");
         return result;
       }} />}
       filter={<Lookup label="Filter sales by pharmacy" value={filter} set={setFilter} options={data.pharmacies} placeholder="All pharmacies" />}
-      table={<Table headers={["ID", "Date", "Pharmacy", "Product", "Qty sold", "Omzet", "Profit", "Notes", "Action"]} rows={saleRows} render={(row) => {
+      table={<Table headers={headers} rows={saleRows} render={(row) => {
         const product = data.products.find((item) => item.id === row.product_id);
-        return [saleCode(data, row), row.date, pharmacyName(data, row.pharmacy_id), productName(data, row.product_id), row.quantity_sold, money.format(row.quantity_sold * (product?.selling_price || 0)), money.format(row.quantity_sold * ((product?.selling_price || 0) - (product?.purchase_price || 0))), row.notes, <DeleteButton onClick={() => run(() => removeSaleItem(row), "Sale deleted.")} />];
+        const cells = [saleCode(data, row), row.date, pharmacyName(data, row.pharmacy_id), productName(data, row.product_id), row.quantity_sold];
+        if (canDelete) {
+          cells.push(
+            money.format(row.quantity_sold * (product?.selling_price || 0)),
+            money.format(row.quantity_sold * ((product?.selling_price || 0) - (product?.purchase_price || 0))),
+            creatorName(data, row.owner_id),
+          );
+        }
+        cells.push(row.notes);
+        if (canDelete) cells.push(<RowActions onEdit={() => openForm(row)} onDelete={() => run(() => removeSaleItem(row, userId), "Sale deleted.")} />);
+        return cells;
       }} />}
     />
   );
 }
 
-function SaleForm({ data, onSave }) {
-  const [form, setForm] = useState(blankSale(data));
+function SaleForm({ data, edit, defaultPharmacyId = "", clear, onSave }) {
+  const [form, setForm] = useState(blankSale(data, defaultPharmacyId));
   const [saving, submit] = useSubmitLock();
-  const products = form.pharmacy_id ? data.products.filter((product) => stockAt(data, form.pharmacy_id, product.id) > 0) : data.products;
-  return <FormGrid onSubmit={() => submit(() => onSave(form), () => setForm(blankSale(data)))}>
+  useEffect(() => {
+    if (edit) setForm(saleForEdit(data, edit));
+  }, [edit?.report_id]);
+  const products = form.pharmacy_id ? data.products.filter((product) => stockAt(data, form.pharmacy_id, product.id) > 0 || form.items.some((line) => line.product_id === product.id)) : data.products;
+  function cancel() {
+    setForm(blankSale(data, defaultPharmacyId));
+    clear?.();
+  }
+  return <FormGrid onSubmit={() => submit(() => onSave(form), cancel)}>
     <Field label="Date" type="date" value={form.date} set={(date) => setForm({ ...form, date })} required />
     <Lookup label="Pharmacy" value={form.pharmacy_id} set={(pharmacy_id) => setForm({ ...form, pharmacy_id })} options={data.pharmacies} required />
     <Lines label="Products" rows={form.items} products={products} qtyKey="quantity_sold" set={(items) => setForm({ ...form, items })} />
     <Field label="Notes" value={form.notes} set={(notes) => setForm({ ...form, notes })} wide textarea />
-    <Actions disabled={saving} />
+    <Actions editing={Boolean(edit)} clear={cancel} disabled={saving} />
   </FormGrid>;
 }
 
-function Payments({ data, run, userId }) {
+function Payments({ data, run, userId, businessId, defaultPharmacyId = "", quickActionKey = 0, canDelete = true }) {
+  const [edit, setEdit] = useState(null);
   const [formOpen, setFormOpen] = useState(false);
   const rows = data.payments.slice().sort(byCode);
-  return <CrudPage title="Payment Record" actionLabel="Add payment" formTitle="Add payment" formOpen={formOpen} onAdd={() => setFormOpen(true)} closeForm={() => setFormOpen(false)} form={<PaymentForm data={data} onSave={async (item) => {
-    const result = await run(() => savePayment(item, userId), "Payment saved.");
-    if (result.ok) setFormOpen(false);
+  const headers = canDelete ? ["ID", "Date", "Pharmacy", "Amount paid", "Created by", "Notes", "Action"] : ["ID", "Date", "Pharmacy", "Amount paid", "Notes"];
+  function closeForm() {
+    setFormOpen(false);
+    setEdit(null);
+  }
+  function openForm(row = null) {
+    setEdit(row);
+    setFormOpen(true);
+  }
+  useEffect(() => {
+    if (quickActionKey) openForm();
+  }, [quickActionKey]);
+  return <CrudPage title="Payment Record" actionLabel="Add payment" formTitle={edit ? "Edit payment" : "Add payment"} formOpen={formOpen} onAdd={() => openForm()} closeForm={closeForm} form={<PaymentForm data={data} edit={edit} defaultPharmacyId={defaultPharmacyId} clear={closeForm} onSave={async (item) => {
+    const result = await run(() => savePayment(item, userId, businessId), "Payment saved.");
     return result;
-  }} />} table={<Table headers={["ID", "Date", "Pharmacy", "Amount paid", "Notes", "Action"]} rows={rows} render={(row) => [row.code, row.date, pharmacyName(data, row.pharmacy_id), money.format(row.amount_paid), row.notes, <DeleteButton onClick={() => run(() => remove("payments", row.id, "payment"), "Payment deleted.")} />]} />} />;
+  }} />} table={<Table headers={headers} rows={rows} render={(row) => {
+    const cells = [row.code, row.date, pharmacyName(data, row.pharmacy_id), money.format(row.amount_paid)];
+    if (canDelete) cells.push(creatorName(data, row.owner_id));
+    cells.push(row.notes);
+    if (canDelete) cells.push(<RowActions onEdit={() => openForm(row)} onDelete={() => run(() => removePayment(row, userId), "Payment deleted.")} />);
+    return cells;
+  }} />} />;
 }
 
-function PaymentForm({ data, onSave }) {
-  const [form, setForm] = useState(blankPayment(data));
+function PaymentForm({ data, edit, defaultPharmacyId = "", clear, onSave }) {
+  const [form, setForm] = useState(blankPayment(data, defaultPharmacyId));
   const [saving, submit] = useSubmitLock();
-  return <FormGrid onSubmit={() => submit(() => onSave(form), () => setForm(blankPayment(data)))}>
+  useEffect(() => setForm(edit || blankPayment(data, defaultPharmacyId)), [edit?.id]);
+  function cancel() {
+    setForm(blankPayment(data, defaultPharmacyId));
+    clear?.();
+  }
+  return <FormGrid onSubmit={() => submit(() => onSave(form), cancel)}>
     <Field label="Date" type="date" value={form.date} set={(date) => setForm({ ...form, date })} required />
     <Lookup label="Pharmacy" value={form.pharmacy_id} set={(pharmacy_id) => setForm({ ...form, pharmacy_id })} options={data.pharmacies} required />
     <Field label="Amount paid" type="number" value={form.amount_paid} set={(amount_paid) => setForm({ ...form, amount_paid })} required />
     <Field label="Notes" value={form.notes} set={(notes) => setForm({ ...form, notes })} wide textarea />
-    <Actions disabled={saving} />
+    <Actions editing={Boolean(edit)} clear={cancel} disabled={saving} />
   </FormGrid>;
 }
 
-function Expenses({ data, run, userId }) {
+function Expenses({ data, run, userId, businessId }) {
   const [formOpen, setFormOpen] = useState(false);
   const rows = data.expenses.slice().sort(byCode);
   return <CrudPage title="Expense Record" actionLabel="Add expense" formTitle="Add expense" formOpen={formOpen} onAdd={() => setFormOpen(true)} closeForm={() => setFormOpen(false)} form={<ExpenseForm data={data} onSave={async (item) => {
-    const result = await run(() => saveExpense(item, userId), "Expense saved.");
+    const result = await run(() => saveExpense(item, userId, businessId), "Expense saved.");
     if (result.ok) setFormOpen(false);
     return result;
-  }} />} table={<Table headers={["ID", "Date", "Category", "Amount", "Notes", "Action"]} rows={rows} render={(row) => [row.code, row.date, row.category, money.format(row.amount), row.notes, <DeleteButton onClick={() => run(() => remove("expenses", row.id, "expense"), "Expense deleted.")} />]} />} />;
+  }} />} table={<Table headers={["ID", "Date", "Category", "Amount", "Notes", "Action"]} rows={rows} render={(row) => [row.code, row.date, row.category, money.format(row.amount), row.notes, <DeleteButton onClick={() => run(() => removeExpense(row, userId), "Expense deleted.")} />]} />} />;
 }
 
 function ExpenseForm({ data, onSave }) {
@@ -507,6 +625,80 @@ function ExpenseForm({ data, onSave }) {
     <Field label="Notes" value={form.notes} set={(notes) => setForm({ ...form, notes })} wide textarea />
     <Actions disabled={saving} />
   </FormGrid>;
+}
+
+function Team({ data, run, userId, userEmail, businessId }) {
+  const members = data.businessMembers.slice().sort((a, b) => byText(a.role, b.role) || byText(memberName(a), memberName(b)) || byText(a.user_id, b.user_id));
+  const invites = data.businessInvites.slice().sort((a, b) => byText(a.email, b.email));
+  return <CrudPage
+    title="Team Access"
+    form={<TeamForm onSave={(item) => run(() => {
+      return saveTeamInvite({ ...item, business_id: businessId, invited_by: userId });
+    }, "Invite saved.")} />}
+    table={<>
+      <Table headers={["Name", "Email", "Role", "Invited", "Action"]} rows={invites} render={(row) => [
+        row.display_name,
+        row.email,
+        titleCase(row.role),
+        row.created_at ? row.created_at.slice(0, 10) : "",
+        <DeleteButton label="Remove invite" onClick={() => run(() => remove("business_invites", row.id, "invite"), "Invite removed.")} />,
+      ]} />
+      <Table headers={["Name", "Email", "Role", "Joined", "Action"]} rows={members} render={(row) => [
+        memberName(row),
+        memberEmail(row, userId, userEmail),
+        titleCase(row.role),
+        row.created_at ? row.created_at.slice(0, 10) : "",
+        <div className="row-actions">
+          <button className="secondary icon-button" aria-label="Rename member" title="Rename member" onClick={() => renameTeamMember(row, run)}><Pencil /></button>
+          {row.user_id === userId ? <span className="muted">Owner</span> : <DeleteButton label="Remove member" onClick={() => run(() => removeTeamMember(row, userId), "Team member removed.")} />}
+        </div>,
+      ]} />
+    </>}
+  />;
+}
+
+function TeamForm({ onSave }) {
+  const [form, setForm] = useState({ display_name: "", email: "", role: "salesperson" });
+  const [saving, submit] = useSubmitLock();
+  return <FormGrid onSubmit={() => submit(() => onSave(form), () => setForm({ display_name: "", email: "", role: "salesperson" }))}>
+    <Field label="Name" value={form.display_name} set={(display_name) => setForm({ ...form, display_name })} />
+    <Field label="Email" type="email" value={form.email} set={(email) => setForm({ ...form, email })} required />
+    <label>Role<select value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value })} required><option value="salesperson">Salesperson</option><option value="owner">Owner</option></select></label>
+    <Actions disabled={saving} />
+  </FormGrid>;
+}
+
+function Audit({ data }) {
+  const [date, setDate] = useState(today());
+  const summary = dailySummaryRows(data, date);
+  const logs = data.auditLogs.slice().sort((a, b) => byText(b.created_at, a.created_at)).slice(0, 100);
+  return <>
+    <section className="panel toolbar-panel">
+      <div className="section-head">
+        <div>
+          <span className="eyebrow">Activity</span>
+          <h3>Salesperson Daily Summary</h3>
+        </div>
+        <Field label="Date" type="date" value={date} set={setDate} />
+      </div>
+    </section>
+    <Table headers={["Name", "Deliveries", "Sales reports", "Qty sold", "Payments", "Payment amount"]} rows={summary} render={(row) => [
+      row.name,
+      row.deliveries,
+      row.sales,
+      row.sold,
+      row.payment_count,
+      money.format(row.payments),
+    ]} />
+    <h3>Audit Log</h3>
+    <Table headers={["Time", "Staff", "Action", "Record", "Details"]} rows={logs} render={(row) => [
+      row.created_at ? new Date(row.created_at).toLocaleString() : "",
+      creatorName(data, row.actor_id),
+      `${titleCase(row.action)} ${row.entity}`,
+      row.record_code || "",
+      auditDetails(row.details),
+    ]} />
+  </>;
 }
 
 function Reports({ data, filters, setFilters }) {
@@ -531,6 +723,7 @@ function Reports({ data, filters, setFilters }) {
         <div className="section-head">
           <h3>Stock and Balance Report</h3>
           <div className="inline">
+            <button onClick={() => exportMonthlyReport(filters.month || today().slice(0, 7), summary, stockRows, moneyRows)}>Monthly CSV</button>
             <button onClick={() => exportCsv("stock-report", stockRows, ["pharmacy", "product", "last_stock", "sent", "sold", "remaining", "inventory_value", "omzet", "modal", "modal_delivered", "modal_sold", "modal_remaining", "profit"])}>Stock CSV</button>
             <button onClick={() => exportCsv("balance-report", balanceRows, ["pharmacy", "inventory_value", "omzet", "modal", "modal_delivered", "modal_sold", "modal_remaining", "paid", "balance"])}>Balance CSV</button>
           </div>
@@ -684,7 +877,13 @@ function Lookup({ label, value, set, options, placeholder = "Choose", required =
   const selected = selectedRow?.name || "";
   const [query, setQuery] = useState(selected);
   const [open, setOpen] = useState(false);
-  useEffect(() => setQuery(selected), [selected]);
+  const inputRef = useRef(null);
+  useEffect(() => {
+    if (!open) setQuery(selected);
+  }, [selected, open]);
+  useEffect(() => {
+    inputRef.current?.setCustomValidity(required && query.trim() && !value ? "Choose an option from the list." : "");
+  }, [query, required, value]);
   const sorted = options.slice().sort(byName);
   const suggestions = sorted
     .filter((row) => matchesLookup(row, query))
@@ -694,10 +893,6 @@ function Lookup({ label, value, set, options, placeholder = "Choose", required =
     if (selectedRow && exactLookup(selectedRow, text)) return selectedRow;
     return sorted.find((row) => exactLookup(row, text));
   }
-  function firstMatch(text) {
-    if (!text.trim()) return null;
-    return exactOption(text) || sorted.find((row) => startsLookup(row, text));
-  }
   function choose(row) {
     set(row.id);
     setQuery(row.name);
@@ -706,6 +901,7 @@ function Lookup({ label, value, set, options, placeholder = "Choose", required =
   return <label className="lookup">{label}
     <div className="lookup-control">
       <input
+        ref={inputRef}
         value={query}
         placeholder={placeholder}
         required={required}
@@ -714,10 +910,12 @@ function Lookup({ label, value, set, options, placeholder = "Choose", required =
         onChange={(event) => {
           const text = event.target.value;
           setQuery(text);
+          const match = exactOption(text);
+          set(match ? match.id : "");
           setOpen(true);
         }}
         onBlur={() => {
-          const match = firstMatch(query);
+          const match = exactOption(query);
           if (match) choose(match);
           else if (query.trim()) {
             if (required && selectedRow) setQuery(selected);
@@ -753,11 +951,6 @@ function lookupLabel(row) {
 function exactLookup(row, text) {
   const typed = lookupText(text);
   return [row.name, row.code, lookupLabel(row)].some((value) => lookupText(value) === typed);
-}
-
-function startsLookup(row, text) {
-  const typed = lookupText(text);
-  return [row.name, row.code, lookupLabel(row)].some((value) => lookupText(value).startsWith(typed));
 }
 
 function matchesLookup(row, text) {
@@ -823,16 +1016,71 @@ function deliveryItemsForBatch(data, batchId) {
     .sort((a, b) => productName(data, a.product_id).localeCompare(productName(data, b.product_id)));
 }
 
-async function loadAll() {
-  const [products, pharmacies, deliveryBatches, deliveryItems, salesReports, salesItems, payments, expenses] = await Promise.all([
-    select("products"),
-    select("pharmacies"),
-    select("delivery_batches"),
-    select("delivery_items"),
-    select("sales_reports"),
-    select("sales_items"),
-    select("payments"),
-    select("expenses"),
+async function loadBusinessContext(user) {
+  try {
+    const claimedInvites = await acceptBusinessInvites(user);
+    if (claimedInvites) await sleep(250);
+    let memberships = await loadMemberships(user.id);
+    if (!memberships?.length && claimedInvites) {
+      await sleep(750);
+      memberships = await loadMemberships(user.id);
+    }
+
+    let membership = memberships?.[0];
+    if (!membership) {
+      const { data: business, error: businessError } = await supabase
+        .from("businesses")
+        .upsert({ owner_id: user.id, name: "My business" }, { onConflict: "owner_id" })
+        .select()
+        .single();
+      if (businessError) throw businessError;
+      const { data: ownerMembership, error: ownerError } = await supabase
+        .from("business_members")
+        .upsert({ business_id: business.id, user_id: user.id, email: user.email || "", role: "owner" }, { onConflict: "business_id,user_id" })
+        .select()
+        .single();
+      if (ownerError) throw ownerError;
+      return { business, role: ownerMembership.role };
+    }
+
+    const { data: business, error: businessError } = await supabase
+      .from("businesses")
+      .select("*")
+      .eq("id", membership.business_id)
+      .single();
+    if (businessError) throw businessError;
+    return { business, role: membership.role };
+  } catch (error) {
+    if (missingTeamSchema(error)) return { business: null, role: "owner" };
+    throw error;
+  }
+}
+
+async function loadMemberships(userId) {
+  const { data, error } = await supabase
+    .from("business_members")
+    .select("*")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(1);
+  if (error) throw error;
+  return data || [];
+}
+
+async function loadAll(businessId, role) {
+  const ownerOnly = role === "owner";
+  const [products, pharmacies, deliveryBatches, deliveryItems, salesReports, salesItems, payments, expenses, businessMembers, businessInvites, auditLogs] = await Promise.all([
+    select("products", businessId),
+    select("pharmacies", businessId),
+    select("delivery_batches", businessId),
+    select("delivery_items", businessId),
+    select("sales_reports", businessId),
+    select("sales_items", businessId),
+    select("payments", businessId),
+    ownerOnly ? select("expenses", businessId) : Promise.resolve([]),
+    select("business_members", businessId),
+    ownerOnly ? selectOptional("business_invites", businessId, missingInviteSchema) : Promise.resolve([]),
+    ownerOnly ? selectOptional("audit_logs", businessId, missingAuditSchema) : Promise.resolve([]),
   ]);
   return {
     products,
@@ -843,49 +1091,149 @@ async function loadAll() {
     salesItems,
     payments,
     expenses,
+    businessMembers,
+    businessInvites,
+    auditLogs,
   };
 }
 
-async function select(table) {
-  const { data, error } = await supabase.from(table).select("*").order("created_at");
+async function acceptBusinessInvites(user) {
+  const email = user.email?.trim().toLowerCase();
+  if (!email) return 0;
+  const { data: invites, error } = await supabase.from("business_invites").select("*").eq("email", email);
+  if (error) {
+    if (missingInviteSchema(error)) return 0;
+    throw error;
+  }
+  let accepted = 0;
+  for (const invite of invites || []) {
+    let { error: memberError } = await supabase
+      .from("business_members")
+      .upsert({ business_id: invite.business_id, user_id: user.id, email, role: invite.role, display_name: invite.display_name || "" }, { onConflict: "business_id,user_id" });
+    if (missingEmailSchema(memberError)) {
+      ({ error: memberError } = await supabase
+        .from("business_members")
+        .upsert({ business_id: invite.business_id, user_id: user.id, role: invite.role, display_name: invite.display_name || "" }, { onConflict: "business_id,user_id" }));
+    }
+    if (missingNameSchema(memberError)) {
+      ({ error: memberError } = await supabase
+        .from("business_members")
+        .upsert({ business_id: invite.business_id, user_id: user.id, role: invite.role }, { onConflict: "business_id,user_id" }));
+    }
+    if (memberError) throw new Error("Invite found, but membership could not be created. Run the latest supabase/schema.sql, then log in again.");
+    accepted += 1;
+    await supabase.from("business_invites").delete().eq("id", invite.id);
+  }
+  return accepted;
+}
+
+async function select(table, businessId) {
+  let query = supabase.from(table).select("*").order("created_at");
+  if (businessId) query = query.eq("business_id", businessId);
+  const { data, error } = await query;
   if (error) throw error;
   return data || [];
 }
 
-async function saveProduct(item, owner_id) {
-  await upsert("products", { ...item, code: item.id ? item.code : await nextCode("products", "P"), owner_id, purchase_price: Number(item.purchase_price), selling_price: Number(item.selling_price) });
+async function selectOptional(table, businessId, isMissing) {
+  try {
+    return await select(table, businessId);
+  } catch (error) {
+    if (isMissing(error)) return [];
+    throw error;
+  }
 }
 
-async function savePharmacy(item, owner_id) {
-  await upsert("pharmacies", { ...item, code: item.id ? item.code : await nextCode("pharmacies", "PH"), owner_id });
+async function saveProduct(item, owner_id, business_id) {
+  const action = item.id ? "update" : "create";
+  await upsert("products", { ...item, code: item.id ? item.code : await nextCode("products", "P", business_id), owner_id, business_id, purchase_price: Number(item.purchase_price), selling_price: Number(item.selling_price) });
+  await logAudit(business_id, owner_id, action, "product", item.code || item.name, { name: item.name });
 }
 
-async function saveDelivery(item, owner_id) {
+async function savePharmacy(item, owner_id, business_id) {
+  const action = item.id ? "update" : "create";
+  await upsert("pharmacies", { ...item, code: item.id ? item.code : await nextCode("pharmacies", "PH", business_id), owner_id, business_id });
+  await logAudit(business_id, owner_id, action, "pharmacy", item.code || item.name, { name: item.name });
+}
+
+async function saveDelivery(item, owner_id, business_id) {
   const items = mergeLines(item.items, "quantity_sent");
-  const batch = await upsert("delivery_batches", { id: item.id, owner_id, code: item.id ? item.code : await nextCode("delivery_batches", "DB"), date: item.date, pharmacy_id: item.pharmacy_id, notes: item.notes }, true);
-  const { error } = await supabase.from("delivery_items").delete().eq("batch_id", batch.id);
-  if (error) throw error;
-  await insertRows("delivery_items", items.map((line) => ({ owner_id, batch_id: batch.id, product_id: line.product_id, quantity_sent: Number(line.quantity_sent) })));
+  const action = item.id ? "update" : "create";
+  const row = { id: item.id, owner_id: item.owner_id || owner_id, business_id, code: item.id ? item.code : await nextCode("delivery_batches", "DB", business_id), date: item.date, pharmacy_id: item.pharmacy_id, notes: item.notes };
+  const batch = item.id ? await upsert("delivery_batches", row, true) : await insertOne("delivery_batches", row);
+  if (item.id) {
+    let query = supabase.from("delivery_items").delete().eq("batch_id", batch.id);
+    if (business_id) query = query.eq("business_id", business_id);
+    const { error } = await query;
+    if (error) throw error;
+  }
+  await insertRows("delivery_items", items.map((line) => ({ owner_id: row.owner_id, business_id, batch_id: batch.id, product_id: line.product_id, quantity_sent: Number(line.quantity_sent) })));
+  await logAudit(business_id, owner_id, action, "delivery", row.code, { date: row.date, pharmacy_id: row.pharmacy_id, lines: items.length });
 }
 
-async function saveSale(item, owner_id) {
+async function saveSale(item, owner_id, business_id) {
   const items = mergeLines(item.items, "quantity_sold");
-  const report = await upsert("sales_reports", { owner_id, code: item.id ? item.code : await nextCode("sales_reports", "S"), date: item.date, pharmacy_id: item.pharmacy_id, notes: item.notes }, true);
-  const { error } = await supabase.from("sales_items").delete().eq("report_id", report.id);
-  if (error) throw error;
-  await insertRows("sales_items", items.map((line) => ({ owner_id, report_id: report.id, product_id: line.product_id, quantity_sold: Number(line.quantity_sold) })));
+  const action = item.id ? "update" : "create";
+  const row = { id: item.id, owner_id: item.owner_id || owner_id, business_id, code: item.id ? item.code : await nextCode("sales_reports", "S", business_id), date: item.date, pharmacy_id: item.pharmacy_id, notes: item.notes };
+  const report = item.id ? await upsert("sales_reports", row, true) : await insertOne("sales_reports", row);
+  if (item.id) {
+    let query = supabase.from("sales_items").delete().eq("report_id", report.id);
+    if (business_id) query = query.eq("business_id", business_id);
+    const { error } = await query;
+    if (error) throw error;
+  }
+  await insertRows("sales_items", items.map((line) => ({ owner_id: row.owner_id, business_id, report_id: report.id, product_id: line.product_id, quantity_sold: Number(line.quantity_sold) })));
+  await logAudit(business_id, owner_id, action, "sale", row.code, { date: row.date, pharmacy_id: row.pharmacy_id, lines: items.length });
 }
 
-async function savePayment(item, owner_id) {
-  await upsert("payments", { ...item, code: item.id ? item.code : await nextCode("payments", "PAY"), owner_id, amount_paid: Number(item.amount_paid) });
+async function savePayment(item, owner_id, business_id) {
+  const action = item.id ? "update" : "create";
+  const row = { ...item, code: item.id ? item.code : await nextCode("payments", "PAY", business_id), owner_id: item.owner_id || owner_id, business_id, amount_paid: Number(item.amount_paid) };
+  if (item.id) await upsert("payments", row);
+  else await insertOne("payments", row);
+  await logAudit(business_id, owner_id, action, "payment", row.code, { date: row.date, pharmacy_id: row.pharmacy_id, amount_paid: row.amount_paid });
 }
 
-async function saveExpense(item, owner_id) {
-  await upsert("expenses", { ...item, code: item.id ? item.code : await nextCode("expenses", "E"), owner_id, amount: Number(item.amount) });
+async function saveExpense(item, owner_id, business_id) {
+  const action = item.id ? "update" : "create";
+  await upsert("expenses", { ...item, code: item.id ? item.code : await nextCode("expenses", "E", business_id), owner_id, business_id, amount: Number(item.amount) });
+  await logAudit(business_id, owner_id, action, "expense", item.code || item.category, { category: item.category, amount: Number(item.amount) });
+}
+
+async function saveTeamInvite(item) {
+  if (!item.business_id) throw new Error("Team setup is not ready yet. Run the updated supabase/schema.sql first.");
+  const email = item.email.trim().toLowerCase();
+  if (!email) throw new Error("Email is required.");
+  const { error } = await supabase
+    .from("business_invites")
+    .upsert({ business_id: item.business_id, email, role: item.role, display_name: item.display_name.trim(), invited_by: item.invited_by }, { onConflict: "business_id,email" });
+  if (error) {
+    if (missingInviteSchema(error)) throw new Error("Invite setup is missing. Run the latest supabase/schema.sql in Supabase SQL Editor, then refresh.");
+    if (missingNameSchema(error)) throw new Error("Name setup is missing. Run the latest supabase/schema.sql in Supabase SQL Editor, then refresh.");
+    throw error;
+  }
+}
+
+async function renameTeamMember(member, run) {
+  const display_name = prompt("Salesperson name", member.display_name || "");
+  if (display_name === null) return;
+  await run(() => saveTeamMemberName(member, display_name), "Name saved.");
+}
+
+async function saveTeamMemberName(member, display_name) {
+  const { error } = await supabase
+    .from("business_members")
+    .update({ display_name: display_name.trim() })
+    .eq("business_id", member.business_id)
+    .eq("user_id", member.user_id);
+  if (error) {
+    if (missingNameSchema(error)) throw new Error("Name setup is missing. Run the latest supabase/schema.sql in Supabase SQL Editor, then refresh.");
+    throw error;
+  }
 }
 
 async function upsert(table, row, single = false) {
-  const query = supabase.from(table).upsert(row, { onConflict: "owner_id,code" }).select();
+  const query = supabase.from(table).upsert(row, { onConflict: row.business_id ? "business_id,code" : "owner_id,code" }).select();
   const { data, error } = single ? await query.single() : await query;
   if (error) throw error;
   return single ? data : data?.[0];
@@ -897,8 +1245,22 @@ async function insertRows(table, rows) {
   if (error) throw error;
 }
 
-async function nextCode(table, prefix) {
-  const { data, error } = await supabase.from(table).select("code");
+async function insertOne(table, row) {
+  const { data, error } = await supabase.from(table).insert(row).select().single();
+  if (error) throw error;
+  return data;
+}
+
+async function logAudit(business_id, actor_id, action, entity, record_code = "", details = {}) {
+  if (!business_id || !actor_id) return;
+  const { error } = await supabase.from("audit_logs").insert({ business_id, actor_id, action, entity, record_code, details });
+  if (error && !missingAuditSchema(error)) console.warn("Audit log failed:", error.message);
+}
+
+async function nextCode(table, prefix, businessId) {
+  let query = supabase.from(table).select("code");
+  if (businessId) query = query.eq("business_id", businessId);
+  const { data, error } = await query;
   if (error) throw error;
   return makeCode(prefix, data || []);
 }
@@ -915,20 +1277,24 @@ function mergeLines(lines, qtyKey) {
   return [...rows.values()].filter((row) => row[qtyKey] > 0);
 }
 
-async function removeProduct(id) {
-  const used = await referenceCount("delivery_items", "product_id", id) + await referenceCount("sales_items", "product_id", id);
+async function removeProduct(row, businessId, actorId) {
+  const used = await referenceCount("delivery_items", "product_id", row.id, businessId) + await referenceCount("sales_items", "product_id", row.id, businessId);
   if (used) throw new Error("Cannot delete this product because it is used in deliveries or sales. Edit its name/notes instead.");
-  await remove("products", id, "product");
+  await remove("products", row.id, "product");
+  await logAudit(businessId, actorId, "delete", "product", row.code, { name: row.name });
 }
 
-async function removePharmacy(id) {
-  const used = await referenceCount("delivery_batches", "pharmacy_id", id) + await referenceCount("sales_reports", "pharmacy_id", id) + await referenceCount("payments", "pharmacy_id", id);
+async function removePharmacy(row, businessId, actorId) {
+  const used = await referenceCount("delivery_batches", "pharmacy_id", row.id, businessId) + await referenceCount("sales_reports", "pharmacy_id", row.id, businessId) + await referenceCount("payments", "pharmacy_id", row.id, businessId);
   if (used) throw new Error("Cannot delete this pharmacy because it is used in deliveries, sales, or payments. Edit its name/notes instead.");
-  await remove("pharmacies", id, "pharmacy");
+  await remove("pharmacies", row.id, "pharmacy");
+  await logAudit(businessId, actorId, "delete", "pharmacy", row.code, { name: row.name });
 }
 
-async function referenceCount(table, column, value) {
-  const { count, error } = await supabase.from(table).select("id", { count: "exact", head: true }).eq(column, value);
+async function referenceCount(table, column, value, businessId) {
+  let query = supabase.from(table).select("id", { count: "exact", head: true }).eq(column, value);
+  if (businessId) query = query.eq("business_id", businessId);
+  const { count, error } = await query;
   if (error) throw error;
   return count || 0;
 }
@@ -944,16 +1310,39 @@ async function deleteWhere(table, column, value) {
   if (error) throw error;
 }
 
-async function removeDelivery(id) {
-  await remove("delivery_batches", id, "delivery");
+async function removeTeamMember(member, currentUserId) {
+  if (member.user_id === currentUserId) throw new Error("You cannot remove your own owner access.");
+  if (!confirm("Remove this team member?")) throw new Error("Remove cancelled.");
+  const { error } = await supabase
+    .from("business_members")
+    .delete()
+    .eq("business_id", member.business_id)
+    .eq("user_id", member.user_id);
+  if (error) throw error;
 }
 
-async function removeSaleItem(item) {
+async function removeDelivery(row, actorId) {
+  await remove("delivery_batches", row.id, "delivery");
+  await logAudit(row.business_id, actorId, "delete", "delivery", row.code, { date: row.date, pharmacy_id: row.pharmacy_id });
+}
+
+async function removeSaleItem(item, actorId) {
   // ponytail: delete the clicked product line; the report may contain other lines.
   await remove("sales_items", item.id, "sale");
-  if (!await referenceCount("sales_items", "report_id", item.report_id)) {
+  await logAudit(item.business_id, actorId, "delete", "sale item", item.code || "", { report_id: item.report_id, product_id: item.product_id, quantity_sold: item.quantity_sold });
+  if (!await referenceCount("sales_items", "report_id", item.report_id, item.business_id)) {
     await deleteWhere("sales_reports", "id", item.report_id);
   }
+}
+
+async function removePayment(row, actorId) {
+  await remove("payments", row.id, "payment");
+  await logAudit(row.business_id, actorId, "delete", "payment", row.code, { date: row.date, pharmacy_id: row.pharmacy_id, amount_paid: row.amount_paid });
+}
+
+async function removeExpense(row, actorId) {
+  await remove("expenses", row.id, "expense");
+  await logAudit(row.business_id, actorId, "delete", "expense", row.code, { category: row.category, amount: row.amount });
 }
 
 function blankProduct(data) {
@@ -964,16 +1353,16 @@ function blankPharmacy(data) {
   return { code: makeCode("PH", data.pharmacies), name: "", address: "", contact_person: "", phone_number: "", notes: "" };
 }
 
-function blankDelivery(data) {
-  return { code: makeCode("DB", data.deliveryBatches), date: today(), pharmacy_id: "", notes: "", items: [{ product_id: "", quantity_sent: 1 }] };
+function blankDelivery(data, pharmacy_id = "") {
+  return { code: makeCode("DB", data.deliveryBatches), date: today(), pharmacy_id, notes: "", items: [{ product_id: "", quantity_sent: 1 }] };
 }
 
-function blankSale(data) {
-  return { code: makeCode("S", data.salesReports), date: today(), pharmacy_id: "", notes: "", items: [{ product_id: "", quantity_sold: 1 }] };
+function blankSale(data, pharmacy_id = "") {
+  return { code: makeCode("S", data.salesReports), date: today(), pharmacy_id, notes: "", items: [{ product_id: "", quantity_sold: 1 }] };
 }
 
-function blankPayment(data) {
-  return { code: makeCode("PAY", data.payments), date: today(), pharmacy_id: "", amount_paid: "", notes: "" };
+function blankPayment(data, pharmacy_id = "") {
+  return { code: makeCode("PAY", data.payments), date: today(), pharmacy_id, amount_paid: "", notes: "" };
 }
 
 function blankExpense(data) {
@@ -982,6 +1371,11 @@ function blankExpense(data) {
 
 function deliveryForEdit(data, batch) {
   return { ...batch, items: deliveryItemsForBatch(data, batch.id).map((item) => ({ product_id: item.product_id, quantity_sent: item.quantity_sent })) };
+}
+
+function saleForEdit(data, sale) {
+  const report = data.salesReports.find((row) => row.id === sale.report_id) || {};
+  return { ...report, items: data.salesItems.filter((item) => item.report_id === sale.report_id).map((item) => ({ product_id: item.product_id, quantity_sold: item.quantity_sold })) };
 }
 
 function stockAt(data, pharmacy_id, product_id) {
@@ -1006,6 +1400,49 @@ function byText(a, b) {
   return String(a || "").localeCompare(String(b || ""), undefined, { numeric: true, sensitivity: "base" });
 }
 
+function titleCase(value) {
+  return String(value || "").replace(/\b\w/g, (char) => char.toUpperCase());
+}
+
+function creatorName(data, userId) {
+  const member = data.businessMembers.find((row) => row.user_id === userId);
+  return member ? memberName(member) : "Staff";
+}
+
+function dailySummaryRows(data, date) {
+  const rows = new Map();
+  const get = (userId) => {
+    if (!rows.has(userId)) {
+      const member = data.businessMembers.find((row) => row.user_id === userId) || {};
+      rows.set(userId, { user_id: userId, role: member.role || "salesperson", name: memberName(member), deliveries: 0, sales: 0, sold: 0, payment_count: 0, payments: 0 });
+    }
+    return rows.get(userId);
+  };
+  data.businessMembers.filter((member) => member.role === "salesperson").forEach((member) => get(member.user_id));
+  data.deliveryBatches.filter((row) => row.date === date).forEach((row) => get(row.owner_id).deliveries += 1);
+  data.salesReports.filter((row) => row.date === date).forEach((report) => {
+    const row = get(report.owner_id);
+    row.sales += 1;
+    row.sold += data.salesItems.filter((item) => item.report_id === report.id).reduce((total, item) => total + item.quantity_sold, 0);
+  });
+  data.payments.filter((row) => row.date === date).forEach((payment) => {
+    const row = get(payment.owner_id);
+    row.payment_count += 1;
+    row.payments += Number(payment.amount_paid || 0);
+  });
+  return [...rows.values()].filter((row) => row.role === "salesperson").sort((a, b) => byText(a.name, b.name));
+}
+
+function memberName(member) {
+  return member.display_name || (member.role === "owner" ? "Owner" : "Salesperson");
+}
+
+function memberEmail(member, currentUserId, currentUserEmail) {
+  if (member.email) return member.email;
+  if (member.user_id === currentUserId) return currentUserEmail || "Email not saved";
+  return "Email not saved";
+}
+
 function saleCode(data, row) {
   return data.salesReports.find((report) => report.id === row.report_id)?.code || "";
 }
@@ -1013,6 +1450,30 @@ function saleCode(data, row) {
 function exportCsv(name, rows, keys) {
   const csv = [keys.join(","), ...rows.map((row) => keys.map((key) => JSON.stringify(row[key] ?? "")).join(","))].join("\r\n");
   downloadFile(`${name}-${today()}.csv`, csv, "text/csv");
+}
+
+function exportMonthlyReport(month, summary, stockRows, moneyRows) {
+  const lines = [
+    ["Monthly report", month],
+    [],
+    ["Summary"],
+    ["Metric", "Value"],
+    ...summary,
+    [],
+    ["Stock"],
+    ["Pharmacy", "Product", "Last stock", "Sent", "Sold", "Remaining"],
+    ...stockRows.map((row) => [row.pharmacy, row.product, row.last_stock, row.sent, row.sold, row.remaining]),
+    [],
+    ["Pharmacy money"],
+    ["Pharmacy", "Sales value", "Payment received", "Unpaid balance", "Capital cost", "Profit", "Cash earned"],
+    ...moneyRows.map((row) => [row.pharmacy, row.omzet, row.paid, row.balance, row.modal, row.profit, row.cash_earned]),
+  ];
+  downloadFile(`monthly-report-${month}.csv`, lines.map((row) => row.map((cell) => JSON.stringify(cell ?? "")).join(",")).join("\r\n"), "text/csv");
+}
+
+function auditDetails(details) {
+  if (!details || typeof details !== "object") return "";
+  return Object.entries(details).map(([key, value]) => `${key}: ${value}`).join(", ");
 }
 
 function downloadFile(filename, content, type) {
@@ -1029,12 +1490,36 @@ function toast(setMessage, text) {
   setTimeout(() => setMessage(""), 3500);
 }
 
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 function friendlySupabaseError(error) {
   const text = error?.message || String(error);
   if (/not found|does not exist|Could not find/i.test(text)) {
     return `${text} Run supabase/schema.sql in the Supabase SQL Editor, then refresh.`;
   }
   return text;
+}
+
+function missingTeamSchema(error) {
+  return /businesses|business_members|business_id/i.test(error?.message || String(error));
+}
+
+function missingInviteSchema(error) {
+  return /business_invites/i.test(error?.message || String(error));
+}
+
+function missingNameSchema(error) {
+  return /display_name/i.test(error?.message || String(error));
+}
+
+function missingEmailSchema(error) {
+  return /\bemail\b/i.test(error?.message || String(error));
+}
+
+function missingAuditSchema(error) {
+  return /audit_logs/i.test(error?.message || String(error));
 }
 
 createRoot(document.getElementById("root")).render(<App />);
