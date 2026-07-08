@@ -33,6 +33,8 @@ import {
   pharmacyName,
   productName,
   sales,
+  saleOmzet,
+  saleProfit,
   stockReportRows,
   today,
   totals,
@@ -135,7 +137,7 @@ function Tracker({ user, theme, toggleTheme }) {
       setLoadError("");
     } catch (error) {
       setLoadError(friendlySupabaseError(error));
-      toast(setMessage, error.message);
+      toast(setMessage, friendlySupabaseError(error));
     } finally {
       if (!quiet) setLoading(false);
     }
@@ -170,7 +172,7 @@ function Tracker({ user, theme, toggleTheme }) {
       toast(setMessage, success);
       return { ok: true, value };
     } catch (error) {
-      toast(setMessage, error.message);
+      toast(setMessage, friendlySupabaseError(error));
       return { ok: false, error };
     }
   }
@@ -491,7 +493,7 @@ function Deliveries({ data, run, userId, businessId, defaultPharmacyId = "", qui
       formOpen={formOpen}
       onAdd={canCreate ? () => openForm() : undefined}
       closeForm={closeForm}
-      form={canCreate ? <DeliveryForm data={data} edit={edit} defaultPharmacyId={defaultPharmacyId} clear={closeForm} onSave={(item) => run(() => saveDelivery(item, userId, businessId), "Delivery saved.")} /> : null}
+      form={canCreate ? <DeliveryForm data={data} edit={edit} defaultPharmacyId={defaultPharmacyId} clear={closeForm} onSave={(item) => run(() => saveDelivery(item, userId, businessId, data.products), "Delivery saved.")} /> : null}
       filter={<Lookup label="Filter deliveries by pharmacy" value={filter} set={setFilter} options={data.pharmacies} placeholder="All pharmacies" />}
       table={<Table className="delivery-table" headers={headers} rows={rows} render={(row) => {
         const cells = [
@@ -554,17 +556,16 @@ function Sales({ data, run, userId, businessId, defaultPharmacyId = "", quickAct
       onAdd={() => openForm()}
       closeForm={closeForm}
       form={<SaleForm data={data} edit={edit} defaultPharmacyId={defaultPharmacyId} clear={closeForm} onSave={async (item) => {
-        const result = await run(() => saveSale(item, userId, businessId), "Sales report saved.");
+        const result = await run(() => saveSale(item, userId, businessId, data.products), "Sales report saved.");
         return result;
       }} />}
       filter={<Lookup label="Filter sales by pharmacy" value={filter} set={setFilter} options={data.pharmacies} placeholder="All pharmacies" />}
       table={<Table headers={headers} rows={saleRows} render={(row) => {
-        const product = data.products.find((item) => item.id === row.product_id);
         const cells = [saleCode(data, row), row.date, pharmacyName(data, row.pharmacy_id), productName(data, row.product_id), row.quantity_sold];
         if (canDelete) {
           cells.push(
-            money.format(row.quantity_sold * (product?.selling_price || 0)),
-            money.format(row.quantity_sold * ((product?.selling_price || 0) - (product?.purchase_price || 0))),
+            money.format(saleOmzet(data, row)),
+            money.format(saleProfit(data, row)),
             creatorName(data, row.owner_id),
           );
         }
@@ -1011,7 +1012,7 @@ function Lines({ label, rows, products, qtyKey, set }) {
   }
   return <div className="wide line-box"><span>{label}</span>{rows.map((row, index) => (
     <div className="line" key={index}>
-      <Lookup label="Product" value={row.product_id} set={(product_id) => update(index, { product_id })} options={products} required />
+      <Lookup label="Product" value={row.product_id} set={(product_id) => update(index, product_id === row.product_id ? { product_id } : { product_id, purchase_price: undefined, selling_price: undefined })} options={products} required />
       <Field label="Quantity" type="number" value={row[qtyKey]} set={(value) => update(index, { [qtyKey]: value })} required />
       <button className="secondary" type="button" disabled={rows.length === 1} onClick={() => set(rows.filter((_row, i) => i !== index))}>Remove</button>
     </div>
@@ -1203,7 +1204,7 @@ async function savePharmacy(item, owner_id, business_id) {
   await logAudit(business_id, owner_id, action, "pharmacy", item.code || item.name, { name: item.name });
 }
 
-async function saveDelivery(item, owner_id, business_id) {
+async function saveDelivery(item, owner_id, business_id, products = []) {
   const items = mergeLines(item.items, "quantity_sent");
   const action = item.id ? "update" : "create";
   const row = { id: item.id, owner_id: item.owner_id || owner_id, business_id, code: item.id ? item.code : await nextCode("delivery_batches", "DB", business_id), date: item.date, pharmacy_id: item.pharmacy_id, notes: item.notes };
@@ -1214,11 +1215,11 @@ async function saveDelivery(item, owner_id, business_id) {
     const { error } = await query;
     if (error) throw error;
   }
-  await insertRows("delivery_items", items.map((line) => ({ owner_id: row.owner_id, business_id, batch_id: batch.id, product_id: line.product_id, quantity_sent: Number(line.quantity_sent) })));
+  await insertRows("delivery_items", items.map((line) => ({ owner_id: row.owner_id, business_id, batch_id: batch.id, product_id: line.product_id, quantity_sent: Number(line.quantity_sent), purchase_price: snapshotPrice(line, products, "purchase_price") })));
   await logAudit(business_id, owner_id, action, "delivery", row.code, { date: row.date, pharmacy_id: row.pharmacy_id, lines: items.length });
 }
 
-async function saveSale(item, owner_id, business_id) {
+async function saveSale(item, owner_id, business_id, products = []) {
   const items = mergeLines(item.items, "quantity_sold");
   const action = item.id ? "update" : "create";
   const row = { id: item.id, owner_id: item.owner_id || owner_id, business_id, code: item.id ? item.code : await nextCode("sales_reports", "S", business_id), date: item.date, pharmacy_id: item.pharmacy_id, notes: item.notes };
@@ -1229,7 +1230,7 @@ async function saveSale(item, owner_id, business_id) {
     const { error } = await query;
     if (error) throw error;
   }
-  await insertRows("sales_items", items.map((line) => ({ owner_id: row.owner_id, business_id, report_id: report.id, product_id: line.product_id, quantity_sold: Number(line.quantity_sold) })));
+  await insertRows("sales_items", items.map((line) => ({ owner_id: row.owner_id, business_id, report_id: report.id, product_id: line.product_id, quantity_sold: Number(line.quantity_sold), purchase_price: snapshotPrice(line, products, "purchase_price"), selling_price: snapshotPrice(line, products, "selling_price") })));
   await logAudit(business_id, owner_id, action, "sale", row.code, { date: row.date, pharmacy_id: row.pharmacy_id, lines: items.length });
 }
 
@@ -1318,6 +1319,8 @@ function mergeLines(lines, qtyKey) {
     if (!line.product_id) continue;
     rows.set(line.product_id, {
       product_id: line.product_id,
+      purchase_price: rows.get(line.product_id)?.purchase_price ?? line.purchase_price,
+      selling_price: rows.get(line.product_id)?.selling_price ?? line.selling_price,
       [qtyKey]: Number(rows.get(line.product_id)?.[qtyKey] || 0) + Number(line[qtyKey] || 0),
     });
   }
@@ -1417,12 +1420,16 @@ function blankExpense(data) {
 }
 
 function deliveryForEdit(data, batch) {
-  return { ...batch, items: deliveryItemsForBatch(data, batch.id).map((item) => ({ product_id: item.product_id, quantity_sent: item.quantity_sent })) };
+  return { ...batch, items: deliveryItemsForBatch(data, batch.id).map((item) => ({ product_id: item.product_id, quantity_sent: item.quantity_sent, purchase_price: item.purchase_price })) };
 }
 
 function saleForEdit(data, sale) {
   const report = data.salesReports.find((row) => row.id === sale.report_id) || {};
-  return { ...report, items: data.salesItems.filter((item) => item.report_id === sale.report_id).map((item) => ({ product_id: item.product_id, quantity_sold: item.quantity_sold })) };
+  return { ...report, items: data.salesItems.filter((item) => item.report_id === sale.report_id).map((item) => ({ product_id: item.product_id, quantity_sold: item.quantity_sold, purchase_price: item.purchase_price, selling_price: item.selling_price })) };
+}
+
+function snapshotPrice(line, products, key) {
+  return line[key] == null ? Number(products.find((product) => product.id === line.product_id)?.[key] || 0) : Number(line[key] || 0);
 }
 
 function stockAt(data, pharmacy_id, product_id) {

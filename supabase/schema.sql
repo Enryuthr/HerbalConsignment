@@ -92,6 +92,7 @@ create table if not exists delivery_items (
   batch_id uuid not null references delivery_batches(id) on delete cascade,
   product_id uuid not null references products(id) on delete restrict,
   quantity_sent integer not null check (quantity_sent > 0),
+  purchase_price numeric not null default 0,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -114,6 +115,8 @@ create table if not exists sales_items (
   report_id uuid not null references sales_reports(id) on delete cascade,
   product_id uuid not null references products(id) on delete restrict,
   quantity_sold integer not null check (quantity_sold > 0),
+  purchase_price numeric not null default 0,
+  selling_price numeric not null default 0,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -310,6 +313,34 @@ alter table sales_items drop constraint if exists sales_items_product_id_fkey;
 alter table sales_items
   add constraint sales_items_product_id_fkey
   foreign key (product_id) references products(id) on delete restrict;
+
+alter table delivery_items add column if not exists purchase_price numeric;
+alter table sales_items add column if not exists purchase_price numeric;
+alter table sales_items add column if not exists selling_price numeric;
+
+update delivery_items
+set purchase_price = products.purchase_price
+from products
+where delivery_items.purchase_price is null
+  and delivery_items.product_id = products.id;
+
+update sales_items
+set purchase_price = products.purchase_price,
+    selling_price = products.selling_price
+from products
+where (sales_items.purchase_price is null or sales_items.selling_price is null)
+  and sales_items.product_id = products.id;
+
+update delivery_items set purchase_price = 0 where purchase_price is null;
+update sales_items set purchase_price = 0 where purchase_price is null;
+update sales_items set selling_price = 0 where selling_price is null;
+
+alter table delivery_items alter column purchase_price set default 0;
+alter table delivery_items alter column purchase_price set not null;
+alter table sales_items alter column purchase_price set default 0;
+alter table sales_items alter column purchase_price set not null;
+alter table sales_items alter column selling_price set default 0;
+alter table sales_items alter column selling_price set not null;
 
 alter table payments drop constraint if exists payments_pharmacy_id_fkey;
 alter table payments

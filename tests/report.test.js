@@ -44,4 +44,18 @@ assert.equal(total.profit, 15000);
 assert.equal(total.cash_earned, -15000);
 assert.equal(balance.balance, 60000);
 
+const repricedData = {
+  ...data,
+  products: [{ ...data.products[0], purchase_price: 12000, selling_price: 20000 }],
+  deliveryItems: data.deliveryItems.map((row) => ({ ...row, purchase_price: 10000 })),
+  salesItems: data.salesItems.map((row) => ({ ...row, purchase_price: 10000, selling_price: 15000 })),
+};
+const repricedStock = stockReportRows(repricedData, filters)[0];
+const repricedTotal = totals(repricedData, filters);
+const repricedBalance = balanceReportRows(repricedData, filters)[0];
+
+assert.equal(repricedStock.modal_delivered, 50000);
+assert.equal(repricedTotal.gross_profit, 20000);
+assert.equal(repricedBalance.balance, 60000);
+
 console.log("report tests passed");
