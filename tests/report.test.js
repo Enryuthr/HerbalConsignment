@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { balanceReportRows, stockReportRows, totals } from "../src/reports.js";
+import { balanceReportRows, financeCashbookRows, inventoryMovementRows, stockReportRows, totals } from "../src/reports.js";
 
 const data = {
   products: [{ id: "p1", code: "P001", name: "Oil", purchase_price: 10000, selling_price: 15000 }],
@@ -28,6 +28,8 @@ const filters = { month: "2026-06" };
 const stock = stockReportRows(data, filters)[0];
 const total = totals(data, filters);
 const balance = balanceReportRows(data, filters)[0];
+const movements = inventoryMovementRows(data, filters);
+const cashbook = financeCashbookRows(data, filters);
 
 assert.equal(stock.last_stock, 8);
 assert.equal(stock.sent, 5);
@@ -43,6 +45,20 @@ assert.equal(total.expenses, 5000);
 assert.equal(total.profit, 15000);
 assert.equal(total.cash_earned, -15000);
 assert.equal(balance.balance, 60000);
+assert.equal(movements.length, 2);
+assert.equal(movements[0].type, "Sale");
+assert.equal(movements[0].qty_out, 4);
+assert.equal(movements[1].type, "Delivery");
+assert.equal(movements[1].qty_in, 5);
+assert.equal(cashbook.length, 3);
+assert.equal(cashbook.reduce((total, row) => total + row.cash_in - row.cash_out, 0), -25000);
+assert.equal(cashbook.some((row) => row.type === "Stock capital" && row.cash_out === 50000), true);
+
+const oldExpenseData = {
+  ...data,
+  expenses: [...data.expenses, { id: "e-old", code: "E000", date: "2026-05-30", category: "Old expense", amount: 100000 }],
+};
+assert.equal(totals(oldExpenseData, filters).profit, 15000);
 
 const repricedData = {
   ...data,

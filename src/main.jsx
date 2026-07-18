@@ -28,6 +28,8 @@ import {
   dashboardInsight,
   deliveries,
   emptyData,
+  financeCashbookRows,
+  inventoryMovementRows,
   makeCode,
   normalizeData,
   pharmacyName,
@@ -44,17 +46,19 @@ import "../styles.css";
 const THEME_KEY = "herbal_theme";
 const APP_VERSION = "2026-06-25.2";
 const money = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
-const ownerTabs = ["Dashboard", "Products", "Pharmacies", "Inventory", "Deliveries", "Sales", "Payments", "Expenses", "Reports", "Team", "Audit"];
-const salespersonTabs = ["Inventory", "Deliveries", "Sales", "Payments"];
+const ownerTabs = ["Dashboard", "Products", "Pharmacies", "Inventory", "Movements", "Deliveries", "Sales", "Payments", "Expenses", "Finance", "Reports", "Team", "Audit"];
+const salespersonTabs = ["Inventory", "Movements", "Deliveries", "Sales", "Payments"];
 const tabIcons = {
   Dashboard: LayoutDashboard,
   Products: Package,
   Pharmacies: Building2,
   Inventory: Package,
+  Movements: ClipboardList,
   Deliveries: Truck,
   Sales: CircleDollarSign,
   Payments: WalletCards,
   Expenses: ReceiptText,
+  Finance: WalletCards,
   Reports: BarChart3,
   Team: Users,
   Audit: ClipboardList,
@@ -193,10 +197,12 @@ function Tracker({ user, theme, toggleTheme }) {
         {isOwner && <section className="tab-page" hidden={activeTab !== "Products"}><Products data={data} run={run} userId={user.id} businessId={business?.id} /></section>}
         {isOwner && <section className="tab-page" hidden={activeTab !== "Pharmacies"}><Pharmacies data={data} run={run} userId={user.id} businessId={business?.id} /></section>}
         <section className="tab-page" hidden={activeTab !== "Inventory"}><Inventory data={data} /></section>
-        <section className="tab-page" hidden={activeTab !== "Deliveries"}><Deliveries data={data} run={run} userId={user.id} businessId={business?.id} defaultPharmacyId={quickPharmacyId} quickActionKey={quickAction.tab === "Deliveries" ? quickAction.key : 0} canCreate canManage={isOwner} /></section>
-        <section className="tab-page" hidden={activeTab !== "Sales"}><Sales data={data} run={run} userId={user.id} businessId={business?.id} defaultPharmacyId={quickPharmacyId} quickActionKey={quickAction.tab === "Sales" ? quickAction.key : 0} canDelete={isOwner} /></section>
+        <section className="tab-page" hidden={activeTab !== "Movements"}><InventoryMovements data={data} filters={filters} setFilters={setFilters} showCreator={isOwner} /></section>
+        <section className="tab-page" hidden={activeTab !== "Deliveries"}><Deliveries data={data} filters={filters} setFilters={setFilters} run={run} userId={user.id} businessId={business?.id} defaultPharmacyId={quickPharmacyId} quickActionKey={quickAction.tab === "Deliveries" ? quickAction.key : 0} canCreate canManage={isOwner} /></section>
+        <section className="tab-page" hidden={activeTab !== "Sales"}><Sales data={data} filters={filters} setFilters={setFilters} run={run} userId={user.id} businessId={business?.id} defaultPharmacyId={quickPharmacyId} quickActionKey={quickAction.tab === "Sales" ? quickAction.key : 0} canDelete={isOwner} /></section>
         <section className="tab-page" hidden={activeTab !== "Payments"}><Payments data={data} run={run} userId={user.id} businessId={business?.id} defaultPharmacyId={quickPharmacyId} quickActionKey={quickAction.tab === "Payments" ? quickAction.key : 0} canDelete={isOwner} /></section>
         {isOwner && <section className="tab-page" hidden={activeTab !== "Expenses"}><Expenses data={data} run={run} userId={user.id} businessId={business?.id} /></section>}
+        {isOwner && <section className="tab-page" hidden={activeTab !== "Finance"}><Finance data={data} filters={filters} setFilters={setFilters} /></section>}
         {isOwner && <section className="tab-page" hidden={activeTab !== "Reports"}><Reports data={data} filters={filters} setFilters={setFilters} /></section>}
         {isOwner && <section className="tab-page" hidden={activeTab !== "Team"}><Team data={data} run={run} userId={user.id} userEmail={user.email} businessId={business?.id} /></section>}
         {isOwner && <section className="tab-page" hidden={activeTab !== "Audit"}><Audit data={data} /></section>}
@@ -265,6 +271,7 @@ function Dashboard({ data, filters, setFilters, insight, setInsight }) {
     { label: "Payment received", value: money.format(t.paid), icon: WalletCards, tone: "green" },
     { label: "Capital cost", value: money.format(t.modal), icon: WalletCards, tone: "neutral" },
     { label: "Monthly capital sent", value: money.format(t.modal_delivered), icon: Truck, tone: "neutral" },
+    { label: "Cost of sold items", value: money.format(t.modal_sold), icon: WalletCards, tone: "neutral" },
     { label: "Gross profit", value: money.format(t.gross_profit), icon: BarChart3, tone: "green" },
     { label: "Expenses", value: money.format(t.expenses), icon: ReceiptText, tone: "red" },
     { label: "Cash earned", value: money.format(t.cash_earned), icon: WalletCards, tone: "green" },
@@ -466,11 +473,38 @@ function Inventory({ data }) {
   </>;
 }
 
-function Deliveries({ data, run, userId, businessId, defaultPharmacyId = "", quickActionKey = 0, canCreate = true, canManage = true }) {
+function InventoryMovements({ data, filters, setFilters, showCreator = false }) {
+  const [type, setType] = useState("");
+  const rows = inventoryMovementRows(data, filters).filter((row) => !type || row.type === type);
+  const headers = showCreator ? ["Date", "Type", "Ref", "Pharmacy", "Product", "In", "Out", "Unit cost", "Value", "Created by"] : ["Date", "Type", "Ref", "Pharmacy", "Product", "In", "Out", "Unit cost", "Value"];
+  return <>
+    <section className="panel toolbar-panel">
+      <div className="section-head">
+        <div>
+          <span className="eyebrow">Inventory ledger</span>
+          <h3>Stock Movements</h3>
+        </div>
+      </div>
+    </section>
+    <section className="filters">
+      <MonthFilter filters={filters} setFilters={setFilters} />
+      <Lookup label="Pharmacy" value={filters.pharmacyId} set={(pharmacyId) => setFilters({ ...filters, pharmacyId })} options={data.pharmacies} placeholder="All pharmacies" />
+      <label>Type<select value={type} onChange={(event) => setType(event.target.value)}><option value="">All movements</option><option>Delivery</option><option>Sale</option></select></label>
+    </section>
+    <Table mobileCards={false} headers={headers} rows={rows} render={(row) => {
+      const cells = [row.date, row.type, row.ref, row.pharmacy, row.product, row.qty_in || "", row.qty_out || "", money.format(row.unit_cost), money.format(row.value)];
+      if (showCreator) cells.push(creatorName(data, row.owner_id));
+      return cells;
+    }} />
+  </>;
+}
+
+function Deliveries({ data, filters, setFilters, run, userId, businessId, defaultPharmacyId = "", quickActionKey = 0, canCreate = true, canManage = true }) {
   const [filter, setFilter] = useState("");
   const [edit, setEdit] = useState(null);
   const [formOpen, setFormOpen] = useState(false);
   const rows = data.deliveryBatches
+    .filter((row) => !filters.month || row.date?.startsWith(filters.month))
     .filter((row) => !filter || row.pharmacy_id === filter)
     .sort(byCode);
   const headers = canManage ? ["ID", "Date", "Pharmacy", "Products sent", "Created by", "Notes", "Action"] : ["ID", "Date", "Pharmacy", "Products sent", "Notes"];
@@ -494,7 +528,7 @@ function Deliveries({ data, run, userId, businessId, defaultPharmacyId = "", qui
       onAdd={canCreate ? () => openForm() : undefined}
       closeForm={closeForm}
       form={canCreate ? <DeliveryForm data={data} edit={edit} defaultPharmacyId={defaultPharmacyId} clear={closeForm} onSave={(item) => run(() => saveDelivery(item, userId, businessId, data.products), "Delivery saved.")} /> : null}
-      filter={<Lookup label="Filter deliveries by pharmacy" value={filter} set={setFilter} options={data.pharmacies} placeholder="All pharmacies" />}
+      filter={<><MonthFilter filters={filters} setFilters={setFilters} /><Lookup label="Filter deliveries by pharmacy" value={filter} set={setFilter} options={data.pharmacies} placeholder="All pharmacies" /></>}
       table={<Table className="delivery-table" headers={headers} rows={rows} render={(row) => {
         const cells = [
           row.code,
@@ -530,11 +564,14 @@ function DeliveryForm({ data, edit, defaultPharmacyId = "", clear, onSave }) {
   </FormGrid>;
 }
 
-function Sales({ data, run, userId, businessId, defaultPharmacyId = "", quickActionKey = 0, canDelete = true }) {
+function Sales({ data, filters, setFilters, run, userId, businessId, defaultPharmacyId = "", quickActionKey = 0, canDelete = true }) {
   const [filter, setFilter] = useState("");
   const [edit, setEdit] = useState(null);
   const [formOpen, setFormOpen] = useState(false);
-  const saleRows = sales(data).filter((row) => !filter || row.pharmacy_id === filter).sort((a, b) => byText(saleCode(data, a), saleCode(data, b)) || byText(productName(data, a.product_id), productName(data, b.product_id)));
+  const saleRows = sales(data)
+    .filter((row) => !filters.month || row.date?.startsWith(filters.month))
+    .filter((row) => !filter || row.pharmacy_id === filter)
+    .sort((a, b) => byText(saleCode(data, a), saleCode(data, b)) || byText(productName(data, a.product_id), productName(data, b.product_id)));
   const headers = canDelete ? ["ID", "Date", "Pharmacy", "Product", "Qty sold", "Omzet", "Profit", "Created by", "Notes", "Action"] : ["ID", "Date", "Pharmacy", "Product", "Qty sold", "Notes"];
   function closeForm() {
     setFormOpen(false);
@@ -559,7 +596,7 @@ function Sales({ data, run, userId, businessId, defaultPharmacyId = "", quickAct
         const result = await run(() => saveSale(item, userId, businessId, data.products), "Sales report saved.");
         return result;
       }} />}
-      filter={<Lookup label="Filter sales by pharmacy" value={filter} set={setFilter} options={data.pharmacies} placeholder="All pharmacies" />}
+      filter={<><MonthFilter filters={filters} setFilters={setFilters} /><Lookup label="Filter sales by pharmacy" value={filter} set={setFilter} options={data.pharmacies} placeholder="All pharmacies" /></>}
       table={<Table headers={headers} rows={saleRows} render={(row) => {
         const cells = [saleCode(data, row), row.date, pharmacyName(data, row.pharmacy_id), productName(data, row.product_id), row.quantity_sold];
         if (canDelete) {
@@ -738,6 +775,38 @@ function Audit({ data }) {
   </>;
 }
 
+function Finance({ data, filters, setFilters }) {
+  const t = totals(data, filters);
+  const cashbook = financeCashbookRows(data, filters);
+  const cashIn = cashbook.reduce((total, row) => total + row.cash_in, 0);
+  const cashOut = cashbook.reduce((total, row) => total + row.cash_out, 0);
+  const netCash = cashIn - cashOut;
+  return <>
+    <section className="panel toolbar-panel">
+      <div className="section-head">
+        <div>
+          <span className="eyebrow">Money</span>
+          <h3>Finance</h3>
+        </div>
+      </div>
+      <div className="filters">
+        <MonthFilter filters={filters} setFilters={setFilters} />
+        <Lookup label="Pharmacy" value={filters.pharmacyId} set={(pharmacyId) => setFilters({ ...filters, pharmacyId })} options={data.pharmacies} placeholder="All pharmacies" />
+      </div>
+    </section>
+    <section className="cards">
+      <Metric label="Cash in" value={money.format(cashIn)} tone="green" />
+      <Metric label="Cash out" value={money.format(cashOut)} tone="red" />
+      <Metric label="Net cash" value={money.format(netCash)} tone={netCash < 0 ? "red" : "green"} />
+      <Metric label="Receivables" value={money.format(t.unpaid)} tone="amber" />
+      <Metric label="Net profit" value={money.format(t.profit)} tone={t.profit < 0 ? "red" : "green"} />
+      <Metric label="Stock value" value={money.format(t.inventory_value)} />
+    </section>
+    <h3>Cashbook</h3>
+    <Table mobileCards={false} headers={["Date", "Type", "Ref", "Party", "Cash in", "Cash out", "Net", "Notes"]} rows={cashbook} render={(row) => [row.date, row.type, row.ref, row.party, money.format(row.cash_in), money.format(row.cash_out), money.format(row.cash_in - row.cash_out), row.notes]} />
+  </>;
+}
+
 function Reports({ data, filters, setFilters }) {
   const stockRows = stockReportRows(data, filters);
   const balanceRows = balanceReportRows(data, filters);
@@ -777,7 +846,7 @@ function Reports({ data, filters, setFilters }) {
       <h3>Stock Report</h3>
       <Table mobileCards={false} headers={["Pharmacy", "Product", "Last stock", "Sent", "Sold", "Remaining"]} rows={stockRows} render={(row) => [row.pharmacy, row.product, row.last_stock, row.sent, row.sold, row.remaining]} />
       <h3>Pharmacy Money</h3>
-      <Table mobileCards={false} headers={["Pharmacy", "Sales value", "Payment received", "Unpaid balance", "Capital cost", "Profit", "Cash earned"]} rows={moneyRows} render={(row) => [row.pharmacy, money.format(row.omzet), money.format(row.paid), money.format(row.balance), money.format(row.modal), money.format(row.profit), money.format(row.cash_earned)]} />
+      <Table mobileCards={false} headers={["Pharmacy", "Sales value", "Payment received", "Unpaid balance", "Capital cost", "Monthly capital sent", "Profit", "Cash earned"]} rows={moneyRows} render={(row) => [row.pharmacy, money.format(row.omzet), money.format(row.paid), money.format(row.balance), money.format(row.modal), money.format(row.modal_delivered), money.format(row.profit), money.format(row.cash_earned)]} />
     </>
   );
 }
@@ -1519,8 +1588,8 @@ function exportMonthlyReport(month, summary, stockRows, moneyRows) {
     ...stockRows.map((row) => [row.pharmacy, row.product, row.last_stock, row.sent, row.sold, row.remaining]),
     [],
     ["Pharmacy money"],
-    ["Pharmacy", "Sales value", "Payment received", "Unpaid balance", "Capital cost", "Profit", "Cash earned"],
-    ...moneyRows.map((row) => [row.pharmacy, row.omzet, row.paid, row.balance, row.modal, row.profit, row.cash_earned]),
+    ["Pharmacy", "Sales value", "Payment received", "Unpaid balance", "Capital cost", "Monthly capital sent", "Profit", "Cash earned"],
+    ...moneyRows.map((row) => [row.pharmacy, row.omzet, row.paid, row.balance, row.modal, row.modal_delivered, row.profit, row.cash_earned]),
   ];
   downloadFile(`monthly-report-${month}.csv`, lines.map((row) => row.map((cell) => JSON.stringify(cell ?? "")).join(",")).join("\r\n"), "text/csv");
 }
