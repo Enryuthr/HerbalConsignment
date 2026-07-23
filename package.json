@@ -4,7 +4,7 @@
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "test": "node tests/report.test.js && node tests/sales-delete.test.js"
+    "test": "node tests/report.test.js && node tests/sales-delete.test.js && node tests/delivery-save.test.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.47.10",

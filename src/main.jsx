@@ -123,7 +123,7 @@ function Tracker({ user, theme, toggleTheme }) {
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
   const [loadError, setLoadError] = useState("");
-  const [filters, setFilters] = useState({ month: today().slice(0, 7), pharmacyId: "", startDate: "", endDate: "" });
+  const [filters, setFilters] = useState({ month: today().slice(0, 7), pharmacyId: "", productId: "", startDate: "", endDate: "" });
   const [insight, setInsight] = useState("topProducts");
   const [quickPharmacyId, setQuickPharmacyId] = useState("");
   const [quickAction, setQuickAction] = useState({ tab: "", key: 0 });
@@ -216,14 +216,14 @@ function AppSidebar({ user, tabs, activeTab, setActiveTab }) {
     <div className="brand-block">
       <div className="brand-mark"><Leaf /></div>
       <div>
-        <h1>Herbal Consignment</h1>
+        <h1>FIFA Herbal</h1>
         <p>{user.email}</p>
       </div>
     </div>
     <nav aria-label="Primary navigation">
       {tabs.map((tab) => {
         const Icon = tabIcons[tab];
-        return <button key={tab} className={activeTab === tab ? "active" : ""} onClick={() => setActiveTab(tab)}><Icon /> <span>{tab}</span></button>;
+        return <button key={tab} className={activeTab === tab ? "active" : ""} aria-current={activeTab === tab ? "page" : undefined} onClick={() => setActiveTab(tab)}><Icon /> <span>{tab}</span></button>;
       })}
     </nav>
     <div className="sidebar-footer">
@@ -259,22 +259,36 @@ function Dashboard({ data, filters, setFilters, insight, setInsight }) {
   const t = totals(data, filters);
   const rows = dashboardInsight(data, filters, insight);
   const max = Math.max(1, ...rows.map((row) => row.value));
-  const heroCards = [
-    { label: "Sales value", value: money.format(t.omzet), icon: CircleDollarSign, tone: "green" },
-    { label: "Net profit", value: money.format(t.profit), icon: BarChart3, tone: Number(t.profit) < 0 ? "red" : "green" },
-    { label: "Unpaid balance", value: money.format(t.unpaid), icon: ReceiptText, tone: "amber" },
-  ];
-  const cards = [
-    { label: filters.month ? "Stock sent this month" : "Total stock sent", value: t.sent, icon: Truck, tone: "neutral" },
-    { label: filters.month ? "Sold this month" : "Total quantity sold", value: t.sold, icon: CircleDollarSign, tone: "green" },
-    { label: "Total remaining stock", value: t.remaining, icon: Package, tone: "neutral" },
-    { label: "Payment received", value: money.format(t.paid), icon: WalletCards, tone: "green" },
-    { label: "Capital cost", value: money.format(t.modal), icon: WalletCards, tone: "neutral" },
-    { label: "Monthly capital sent", value: money.format(t.modal_delivered), icon: Truck, tone: "neutral" },
-    { label: "Cost of sold items", value: money.format(t.modal_sold), icon: WalletCards, tone: "neutral" },
-    { label: "Gross profit", value: money.format(t.gross_profit), icon: BarChart3, tone: "green" },
-    { label: "Expenses", value: money.format(t.expenses), icon: ReceiptText, tone: "red" },
-    { label: "Cash earned", value: money.format(t.cash_earned), icon: WalletCards, tone: "green" },
+  const metricGroups = [
+    {
+      label: "Sales & Collection", primaryLabel: "Sales value", value: money.format(t.omzet), icon: CircleDollarSign, tone: "green",
+      details: [
+        { label: "Payment received", value: money.format(t.paid), tone: "green" },
+        { label: "Unpaid balance", value: money.format(t.unpaid), tone: "amber" },
+      ],
+    },
+    {
+      label: "Profit", primaryLabel: "Net profit", value: money.format(t.profit), icon: BarChart3, tone: Number(t.profit) < 0 ? "red" : "green",
+      details: [
+        { label: "Gross profit", value: money.format(t.gross_profit), tone: "green" },
+        { label: "Expenses", value: money.format(t.expenses), tone: "red" },
+        { label: "Cash earned", value: money.format(t.cash_earned), tone: "green" },
+      ],
+    },
+    {
+      label: "Stock", primaryLabel: "Total remaining stock", value: t.remaining, icon: Package,
+      details: [
+        { label: filters.month ? "Stock sent this month" : "Total stock sent", value: t.sent },
+        { label: filters.month ? "Sold this month" : "Total quantity sold", value: t.sold, tone: "green" },
+      ],
+    },
+    {
+      label: "Capital", primaryLabel: "Capital cost", value: money.format(t.modal), icon: WalletCards,
+      details: [
+        { label: "Monthly capital sent", value: money.format(t.modal_delivered) },
+        { label: "Cost of sold items", value: money.format(t.modal_sold) },
+      ],
+    },
   ];
   return (
     <>
@@ -285,9 +299,9 @@ function Dashboard({ data, filters, setFilters, insight, setInsight }) {
         </div>
         <MonthFilter filters={filters} setFilters={setFilters} />
       </section>
-      <section className="hero-metrics">{heroCards.map((card) => <Metric key={card.label} featured {...card} />)}</section>
-      <section className="cards">{cards.map((card) => <Metric key={card.label} {...card} />)}</section>
-      <section className="panel insight-panel">
+      <section className="dashboard-layout">
+        {metricGroups.map((card) => <Metric key={card.label} className={`metric-${card.label.toLowerCase().replace(/\W+/g, "-")}`} {...card} />)}
+        <section className="panel insight-panel">
         <div className="section-head">
           <div>
             <span className="eyebrow">Insights</span>
@@ -306,6 +320,7 @@ function Dashboard({ data, filters, setFilters, insight, setInsight }) {
             </div>
           )) : <p className="muted">No data yet.</p>}
         </div>
+        </section>
       </section>
     </>
   );
@@ -456,10 +471,10 @@ function Inventory({ data }) {
       pharmacy: pharmacy.name,
       remaining: stockByProductPharmacy.get(`${product.id}|${pharmacy.id}`) || 0,
     })));
-  const rows = search ? productRows : stockRows.filter((row) => row.remaining > 0);
+  const rows = search ? productRows.filter((row) => row.remaining > 0).sort((a, b) => b.remaining - a.remaining) : stockRows.filter((row) => row.remaining > 0);
   const totalInventory = rows.reduce((total, row) => total + row.remaining, 0);
   return <>
-    <section className="panel toolbar-panel">
+    <section className="panel toolbar-panel inventory-heading">
       <div className="section-head">
         <div>
           <span className="eyebrow">Stock</span>
@@ -467,9 +482,11 @@ function Inventory({ data }) {
         </div>
       </div>
     </section>
-    <section className="filters"><Field label="Search product" type="search" value={query} set={setQuery} options={data.products.map((row) => row.name)} /></section>
-    <section className="cards"><Metric label={search ? "Total matching inventory" : "Total inventory"} value={totalInventory} /></section>
-    <Table headers={["Product", "Pharmacy", "Inventory"]} rows={rows} render={(row) => [row.product, row.pharmacy, row.remaining]} />
+    <section className="inventory-controls">
+      <section className="filters"><Field label="Search product" type="search" value={query} set={setQuery} options={data.products.map((row) => row.name)} /></section>
+      <Metric label={search ? "Total matching inventory" : "Total inventory"} value={totalInventory} />
+    </section>
+    <Table className="inventory-table" headers={["Product", "Pharmacy", "Inventory"]} rows={rows} render={(row) => [row.product, row.pharmacy, row.remaining]} />
   </>;
 }
 
@@ -489,6 +506,7 @@ function InventoryMovements({ data, filters, setFilters, showCreator = false }) 
     <section className="filters">
       <MonthFilter filters={filters} setFilters={setFilters} />
       <Lookup label="Pharmacy" value={filters.pharmacyId} set={(pharmacyId) => setFilters({ ...filters, pharmacyId })} options={data.pharmacies} placeholder="All pharmacies" />
+      <Lookup label="Product" value={filters.productId} set={(productId) => setFilters({ ...filters, productId })} options={data.products} placeholder="All products" />
       <label>Type<select value={type} onChange={(event) => setType(event.target.value)}><option value="">All movements</option><option>Delivery</option><option>Sale</option></select></label>
     </section>
     <Table mobileCards={false} headers={headers} rows={rows} render={(row) => {
@@ -572,7 +590,7 @@ function Sales({ data, filters, setFilters, run, userId, businessId, defaultPhar
     .filter((row) => !filters.month || row.date?.startsWith(filters.month))
     .filter((row) => !filter || row.pharmacy_id === filter)
     .sort((a, b) => byText(saleCode(data, a), saleCode(data, b)) || byText(productName(data, a.product_id), productName(data, b.product_id)));
-  const headers = canDelete ? ["ID", "Date", "Pharmacy", "Product", "Qty sold", "Omzet", "Profit", "Created by", "Notes", "Action"] : ["ID", "Date", "Pharmacy", "Product", "Qty sold", "Notes"];
+  const headers = canDelete ? ["ID", "Date", "Pharmacy", "Product", "Qty sold", "Omzet", "Profit", "Action"] : ["ID", "Date", "Pharmacy", "Product", "Qty sold", "Notes"];
   function closeForm() {
     setFormOpen(false);
     setEdit(null);
@@ -597,18 +615,18 @@ function Sales({ data, filters, setFilters, run, userId, businessId, defaultPhar
         return result;
       }} />}
       filter={<><MonthFilter filters={filters} setFilters={setFilters} /><Lookup label="Filter sales by pharmacy" value={filter} set={setFilter} options={data.pharmacies} placeholder="All pharmacies" /></>}
-      table={<Table headers={headers} rows={saleRows} render={(row) => {
-        const cells = [saleCode(data, row), row.date, pharmacyName(data, row.pharmacy_id), productName(data, row.product_id), row.quantity_sold];
-        if (canDelete) {
-          cells.push(
-            money.format(saleOmzet(data, row)),
-            money.format(saleProfit(data, row)),
-            creatorName(data, row.owner_id),
-          );
-        }
-        cells.push(row.notes);
-        if (canDelete) cells.push(<RowActions onEdit={() => openForm(row)} onDelete={() => run(() => removeSaleItem(row, userId), "Sale deleted.")} />);
-        return cells;
+      table={<Table className={canDelete ? "sales-table" : ""} headers={headers} rows={saleRows} render={(row) => {
+        if (!canDelete) return [saleCode(data, row), row.date, pharmacyName(data, row.pharmacy_id), productName(data, row.product_id), row.quantity_sold, row.notes];
+        return [
+          <div className="table-cell-stack"><strong>{saleCode(data, row)}</strong><small>{creatorName(data, row.owner_id)}</small></div>,
+          row.date,
+          pharmacyName(data, row.pharmacy_id),
+          <div className="table-cell-stack"><strong>{productName(data, row.product_id)}</strong>{row.notes && <small>{row.notes}</small>}</div>,
+          row.quantity_sold,
+          money.format(saleOmzet(data, row)),
+          money.format(saleProfit(data, row)),
+          <RowActions onEdit={() => openForm(row)} onDelete={() => run(() => removeSaleItem(row, userId), "Sale deleted.")} />,
+        ];
       }} />}
     />
   );
@@ -881,7 +899,7 @@ function AuthScreen({ theme, toggleTheme }) {
       : await supabase.auth.signInWithPassword({ email, password });
     setMessage(error ? error.message : "Check your email if confirmation is enabled, then sign in.");
   }
-  return <ShellMessage title="Herbal Consignment" text="Sign in to sync your business data." theme={theme} toggleTheme={toggleTheme}>
+  return <ShellMessage title="FIFA Herbal" text="Sign in to sync your business data." theme={theme} toggleTheme={toggleTheme}>
     <div className="auth-card">
       <input type="email" placeholder="Email" value={email} onChange={(event) => setEmail(event.target.value)} />
       <input type="password" placeholder="Password" value={password} onChange={(event) => setPassword(event.target.value)} />
@@ -1109,13 +1127,15 @@ function Table({ headers, rows, render, className = "", mobileCards = true }) {
   return <div className={classes}><table><thead><tr><th>#</th>{headers.map((header) => <th key={header}>{header}</th>)}</tr></thead><tbody>{rows.length ? rows.map((row, index) => <tr key={row.id || `${row.pharmacy_id}-${row.product_id}-${index}`}><td data-label="#">{index + 1}</td>{render(row).map((cell, cellIndex) => <td key={cellIndex} data-label={headers[cellIndex]}>{cell}</td>)}</tr>) : <tr><td colSpan={headers.length + 1} className="empty"><span>No data yet.</span></td></tr>}</tbody></table></div>;
 }
 
-function Metric({ label, value, icon: Icon, tone = "neutral", featured = false }) {
-  return <article className={`metric tone-${tone}${featured ? " featured" : ""}`}>
+function Metric({ label, value, icon: Icon, tone = "neutral", featured = false, primaryLabel = "", details = [], className = "" }) {
+  return <article className={`metric tone-${tone}${featured ? " featured" : ""}${details.length ? " grouped" : ""}${className ? ` ${className}` : ""}`}>
     <div className="metric-head">
       <span>{label}</span>
       {Icon && <Icon />}
     </div>
+    {primaryLabel && <span className="metric-primary-label">{primaryLabel}</span>}
     <strong>{value}</strong>
+    {details.length > 0 && <div className="metric-details">{details.map((detail) => <div className={`metric-detail tone-${detail.tone || "neutral"}`} key={detail.label}><span>{detail.label}</span><strong>{detail.value}</strong></div>)}</div>}
   </article>;
 }
 
@@ -1245,11 +1265,17 @@ async function acceptBusinessInvites(user) {
 }
 
 async function select(table, businessId) {
-  let query = supabase.from(table).select("*").order("created_at");
-  if (businessId) query = query.eq("business_id", businessId);
-  const { data, error } = await query;
-  if (error) throw error;
-  return data || [];
+  const rows = [];
+  const pageSize = 1000;
+  const idColumn = table === "business_members" ? "user_id" : "id";
+  for (let from = 0; ; from += pageSize) {
+    let query = supabase.from(table).select("*").order("created_at").order(idColumn).range(from, from + pageSize - 1);
+    if (businessId) query = query.eq("business_id", businessId);
+    const { data, error } = await query;
+    if (error) throw error;
+    rows.push(...(data || []));
+    if (!data || data.length < pageSize) return rows;
+  }
 }
 
 async function selectOptional(table, businessId, isMissing) {
@@ -1275,6 +1301,7 @@ async function savePharmacy(item, owner_id, business_id) {
 
 async function saveDelivery(item, owner_id, business_id, products = []) {
   const items = mergeLines(item.items, "quantity_sent");
+  if (!items.length) throw new Error("Add at least one product with a quantity greater than zero.");
   const action = item.id ? "update" : "create";
   const row = { id: item.id, owner_id: item.owner_id || owner_id, business_id, code: item.id ? item.code : await nextCode("delivery_batches", "DB", business_id), date: item.date, pharmacy_id: item.pharmacy_id, notes: item.notes };
   const batch = item.id ? await upsert("delivery_batches", row, true) : await insertOne("delivery_batches", row);

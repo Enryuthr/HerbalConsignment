@@ -1,4 +1,4 @@
-# Herbal Consignment
+# FIFA Herbal
 
 React + Supabase app for tracking herbal consignment stock, sales, payments, expenses, and monthly reports.
 

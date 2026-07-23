@@ -50,6 +50,7 @@ assert.equal(movements[0].type, "Sale");
 assert.equal(movements[0].qty_out, 4);
 assert.equal(movements[1].type, "Delivery");
 assert.equal(movements[1].qty_in, 5);
+assert.equal(inventoryMovementRows(data, { ...filters, productId: "missing" }).length, 0);
 assert.equal(cashbook.length, 3);
 assert.equal(cashbook.reduce((total, row) => total + row.cash_in - row.cash_out, 0), -25000);
 assert.equal(cashbook.some((row) => row.type === "Stock capital" && row.cash_out === 50000), true);

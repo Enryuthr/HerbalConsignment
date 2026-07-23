@@ -22,7 +22,6 @@
   --shadow-soft: 0 10px 24px rgba(17, 24, 39, 0.06);
   --radius: 8px;
 }
-
 [data-theme="dark"] {
   color-scheme: dark;
   --background: #080808;
@@ -1790,4 +1789,304 @@ tbody tr td {
   [data-theme="dark"] .dialog-panel .form-actions {
     background: var(--surface);
   }
+}
+
+/* Focused additions: grouped dashboard, inventory search, and fitted Sales table. */
+.dashboard-layout {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-bottom: 16px;
+}
+
+.dashboard-layout .insight-panel {
+  grid-column: 1 / -1;
+  margin-bottom: 0;
+}
+
+.metric.grouped {
+  min-height: 220px;
+  padding: 20px;
+}
+
+.metric-primary-label {
+  color: var(--muted);
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 700;
+  margin-top: 18px;
+}
+
+.metric.grouped > strong {
+  font-size: 2rem;
+  margin-top: 6px;
+}
+
+.metric-details {
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  margin-top: 18px;
+  padding-top: 16px;
+}
+
+.metric-detail span {
+  color: var(--muted);
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.metric-detail strong {
+  font-size: 1rem;
+  margin-top: 6px;
+}
+
+.metric-detail.tone-green strong {
+  color: var(--primary);
+}
+
+.metric-detail.tone-red strong {
+  color: var(--brand);
+}
+
+.metric-detail.tone-amber strong {
+  color: var(--amber);
+}
+
+.inventory-controls {
+  align-items: stretch;
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr) 220px;
+  margin-bottom: 16px;
+}
+
+.inventory-controls .filters,
+.inventory-controls .metric {
+  margin: 0;
+}
+
+.inventory-controls .filters {
+  align-items: center;
+}
+
+.inventory-controls .filters label {
+  max-width: 620px;
+  width: 100%;
+}
+
+.inventory-heading {
+  display: none;
+}
+
+.table-cell-stack {
+  display: grid;
+  gap: 3px;
+}
+
+.table-cell-stack small {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+@media (min-width: 701px) {
+  .table-wrap.sales-table {
+    overflow-x: clip;
+  }
+
+  .sales-table table {
+    table-layout: fixed;
+    white-space: normal;
+    width: 100%;
+  }
+
+  .sales-table th,
+  .sales-table td {
+    overflow-wrap: anywhere;
+    padding-inline: 10px;
+  }
+
+  .sales-table th:nth-child(1) { width: 4%; }
+  .sales-table th:nth-child(2) { width: 10%; }
+  .sales-table th:nth-child(3) { width: 11%; }
+  .sales-table th:nth-child(4) { width: 15%; }
+  .sales-table th:nth-child(5) { width: 20%; }
+  .sales-table th:nth-child(6) { width: 8%; }
+  .sales-table th:nth-child(7) { width: 12%; }
+  .sales-table th:nth-child(8) { width: 11%; }
+  .sales-table th:nth-child(9) { width: 9%; }
+}
+
+@media (max-width: 980px) {
+  .dashboard-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .dashboard-layout .insight-panel {
+    grid-column: 1;
+  }
+}
+
+@media (max-width: 700px) {
+  .dashboard-layout {
+    gap: 8px;
+  }
+
+  .metric.grouped {
+    min-height: 0;
+    padding: 14px;
+  }
+
+  .metric.grouped > strong {
+    font-size: 1.5rem;
+  }
+
+  .metric-details {
+    grid-template-columns: 1fr;
+  }
+
+  .inventory-controls {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Shopify design tokens only. Layout and responsive behavior stay on the stable base. */
+:root {
+  --background: #fbfbf5;
+  --surface: #ffffff;
+  --surface-soft: #fbfbf5;
+  --surface-tint: #d4f9e0;
+  --ink: #000000;
+  --muted: #71717a;
+  --line: #e4e4e7;
+  --line-strong: #d4d4d8;
+  --primary: #000000;
+  --primary-dark: #3f3f46;
+  --primary-soft: #c1fbd4;
+  --shadow: 0 8px 8px rgba(0, 0, 0, 0.1), 0 4px 4px rgba(0, 0, 0, 0.1), 0 2px 2px rgba(0, 0, 0, 0.1);
+  --shadow-soft: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+[data-theme="dark"] {
+  --background: #000000;
+  --surface: #0a0a0a;
+  --surface-soft: #101010;
+  --surface-tint: #1e2c31;
+  --ink: #ffffff;
+  --muted: #a1a1aa;
+  --line: #1e2c31;
+  --line-strong: #3f3f46;
+  --primary: #ffffff;
+  --primary-dark: #d4d4d8;
+  --primary-soft: #1e2c31;
+  --shadow: 0 1px 2px rgba(255, 255, 255, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-soft: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+body {
+  font-family: "Inter Variable", Inter, Helvetica, Arial, sans-serif;
+  font-feature-settings: "ss03";
+  font-variant-numeric: tabular-nums;
+}
+
+h1,
+h2,
+h3 {
+  font-family: "Neue Haas Grotesk Display", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-feature-settings: "ss03";
+}
+
+button {
+  border-radius: 9999px;
+}
+
+button:active {
+  transform: scale(0.98);
+}
+
+input,
+select,
+textarea {
+  border-radius: 8px;
+}
+
+.panel,
+.filters,
+.dashboard-hero,
+.metric,
+.table-wrap,
+.dialog-panel {
+  border-radius: 12px;
+}
+
+[data-theme="dark"] body,
+[data-theme="dark"] .center-screen {
+  background: #000000;
+}
+
+[data-theme="dark"] .sidebar,
+[data-theme="dark"] .topbar {
+  background: #000000;
+  border-color: var(--line);
+}
+
+[data-theme="dark"] .panel,
+[data-theme="dark"] .filters,
+[data-theme="dark"] .dashboard-hero,
+[data-theme="dark"] .metric,
+[data-theme="dark"] .table-wrap,
+[data-theme="dark"] .dialog-panel {
+  background: var(--surface);
+  border-color: var(--line);
+  box-shadow: var(--shadow);
+}
+
+[data-theme="dark"] button {
+  color: #000000;
+}
+
+[data-theme="dark"] .secondary,
+[data-theme="dark"] .ghost,
+[data-theme="dark"] .topbar .sync-pill {
+  background: #000000;
+  border-color: var(--line-strong);
+  color: #ffffff;
+}
+
+[data-theme="dark"] .danger {
+  color: #ffffff;
+}
+
+[data-theme="dark"] .sidebar nav button {
+  color: #d4d4d8;
+}
+
+[data-theme="dark"] .sidebar nav button.active {
+  background: #ffffff;
+  color: #000000;
+}
+
+[data-theme="dark"] input,
+[data-theme="dark"] select,
+[data-theme="dark"] textarea,
+[data-theme="dark"] th,
+[data-theme="dark"] .lookup-options,
+[data-theme="dark"] .lookup-options button {
+  background: var(--surface);
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+[data-theme="dark"] tbody tr:hover td {
+  background: #1e2c31;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline-color: rgba(193, 251, 212, 0.35);
 }
