@@ -20,6 +20,9 @@
   --amber-soft: #fff7db;
   --shadow: 0 18px 42px rgba(17, 24, 39, 0.08);
   --shadow-soft: 0 10px 24px rgba(17, 24, 39, 0.06);
+  --scrollbar-track: #e8eee7;
+  --scrollbar-thumb: #87968c;
+  --scrollbar-thumb-hover: #5f7065;
   --radius: 8px;
 }
 [data-theme="dark"] {
@@ -42,6 +45,9 @@
   --amber-soft: #352711;
   --shadow: 0 18px 42px rgba(0, 0, 0, 0.28);
   --shadow-soft: 0 10px 24px rgba(0, 0, 0, 0.22);
+  --scrollbar-track: #242424;
+  --scrollbar-thumb: #737373;
+  --scrollbar-thumb-hover: #a3a3a3;
 }
 
 * {
@@ -67,6 +73,37 @@ body {
 
 body.dialog-open {
   overflow: hidden;
+}
+
+:where(html, .sidebar nav, .lookup-options, .table-wrap, .dialog-panel, .hero-metrics, .cards) {
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  scrollbar-width: thin;
+}
+
+:where(html, .sidebar nav, .lookup-options, .table-wrap, .dialog-panel, .hero-metrics, .cards):hover,
+:where(.sidebar nav, .lookup-options, .table-wrap, .dialog-panel, .hero-metrics, .cards):focus-within {
+  scrollbar-color: var(--scrollbar-thumb-hover) var(--scrollbar-track);
+}
+
+:where(html, .sidebar nav, .lookup-options, .table-wrap, .dialog-panel, .hero-metrics, .cards)::-webkit-scrollbar {
+  height: 10px;
+  width: 10px;
+}
+
+:where(html, .sidebar nav, .lookup-options, .table-wrap, .dialog-panel, .hero-metrics, .cards)::-webkit-scrollbar-track,
+:where(html, .sidebar nav, .lookup-options, .table-wrap, .dialog-panel, .hero-metrics, .cards)::-webkit-scrollbar-corner {
+  background: var(--scrollbar-track);
+}
+
+:where(html, .sidebar nav, .lookup-options, .table-wrap, .dialog-panel, .hero-metrics, .cards)::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border: 2px solid var(--scrollbar-track);
+  border-radius: 999px;
+}
+
+:where(html, .sidebar nav, .lookup-options, .table-wrap, .dialog-panel, .hero-metrics, .cards)::-webkit-scrollbar-thumb:hover,
+:where(html, .sidebar nav, .lookup-options, .table-wrap, .dialog-panel, .hero-metrics, .cards):focus-within::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb-hover);
 }
 
 button {
@@ -341,8 +378,32 @@ h3 {
 }
 
 .sidebar nav {
+  --scrollbar-track: rgba(255, 255, 255, 0.06);
+  --scrollbar-thumb: rgba(216, 226, 218, 0.48);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.76);
+  display: grid;
+  gap: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.nav-group {
   display: grid;
   gap: 7px;
+}
+
+.nav-group + .nav-group {
+  margin-top: 14px;
+}
+
+.nav-group-label {
+  color: rgba(216, 226, 218, 0.66);
+  font-size: 0.68rem;
+  font-weight: 850;
+  letter-spacing: 0.1em;
+  line-height: 1;
+  padding: 4px 12px 2px;
+  text-transform: uppercase;
 }
 
 .sidebar nav button {
@@ -1244,7 +1305,16 @@ tbody tr td {
     display: flex;
     gap: 8px;
     overflow-x: auto;
+    overflow-y: hidden;
     padding-bottom: 2px;
+  }
+
+  .sidebar nav .nav-group {
+    display: contents;
+  }
+
+  .sidebar .nav-group-label {
+    display: none;
   }
 
   .sidebar nav button {

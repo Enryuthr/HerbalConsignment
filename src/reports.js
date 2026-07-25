@@ -5,6 +5,7 @@ export const emptyData = () => ({
   deliveryItems: [],
   salesReports: [],
   salesItems: [],
+  inventoryReturns: [],
   payments: [],
   expenses: [],
   businessMembers: [],
@@ -33,6 +34,7 @@ export function normalizeData(data) {
     deliveryItems: (data.deliveryItems || []).map((row) => ({ ...row, quantity_sent: Number(row.quantity_sent || 0), purchase_price: row.purchase_price == null ? row.purchase_price : Number(row.purchase_price || 0) })),
     salesReports: data.salesReports || [],
     salesItems: (data.salesItems || []).map((row) => ({ ...row, quantity_sold: Number(row.quantity_sold || 0), purchase_price: row.purchase_price == null ? row.purchase_price : Number(row.purchase_price || 0), selling_price: row.selling_price == null ? row.selling_price : Number(row.selling_price || 0) })),
+    inventoryReturns: (data.inventoryReturns || []).map((row) => ({ ...row, quantity_returned: Number(row.quantity_returned || 0), purchase_price: row.purchase_price == null ? row.purchase_price : Number(row.purchase_price || 0) })),
     payments: (data.payments || []).map((row) => ({ ...row, amount_paid: Number(row.amount_paid || 0) })),
     expenses: (data.expenses || []).map((row) => ({ ...row, amount: Number(row.amount || 0) })),
     businessMembers: data.businessMembers || [],
@@ -91,6 +93,10 @@ export function saleProfit(data, sale) {
   return sale.quantity_sold * (priceFor(data, sale, "selling_price") - priceFor(data, sale, "purchase_price"));
 }
 
+export function inventoryReturnLoss(data, item) {
+  return ["damaged", "expired"].includes(item.reason) ? item.quantity_returned * priceFor(data, item, "purchase_price") : 0;
+}
+
 export function inventoryMovementRows(rawData, filters = {}) {
   const data = normalizeData(rawData);
   return [
@@ -122,6 +128,21 @@ export function inventoryMovementRows(rawData, filters = {}) {
       qty_out: item.quantity_sold,
       unit_cost: priceFor(data, item, "purchase_price"),
       value: item.quantity_sold * priceFor(data, item, "purchase_price"),
+      owner_id: item.owner_id,
+    })),
+    ...data.inventoryReturns.map((item) => ({
+      id: `return-${item.id}`,
+      date: item.date,
+      type: "Return",
+      ref: item.code,
+      pharmacy_id: item.pharmacy_id,
+      product_id: item.product_id,
+      pharmacy: pharmacyName(data, item.pharmacy_id),
+      product: productName(data, item.product_id),
+      qty_in: 0,
+      qty_out: item.quantity_returned,
+      unit_cost: priceFor(data, item, "purchase_price"),
+      value: item.quantity_returned * priceFor(data, item, "purchase_price"),
       owner_id: item.owner_id,
     })),
   ]
@@ -200,6 +221,12 @@ function allTimeStockReportRows(data, filters) {
     row.modal_sold += modal;
     row.modal_remaining -= modal;
   });
+  data.inventoryReturns.filter((item) => dateInRange(item.date, filters)).forEach((item) => {
+    const row = getStockRow(data, rows, item.pharmacy_id, item.product_id);
+    row.returned += item.quantity_returned;
+    row.stock_loss += inventoryReturnLoss(data, item);
+    row.modal_remaining -= item.quantity_returned * priceFor(data, item, "purchase_price");
+  });
   return [...rows.values()].map((row) => withMoney(data, row));
 }
 
@@ -236,7 +263,19 @@ export function monthlyStockReportRows(data, month) {
       row.modal_remaining -= modal;
     }
   });
-  return [...rows.values()].map((row) => withMoney(data, row)).filter((row) => row.last_stock || row.sent || row.sold);
+  data.inventoryReturns.filter((item) => item.date <= end).forEach((item) => {
+    const row = getStockRow(data, rows, item.pharmacy_id, item.product_id);
+    const modal = item.quantity_returned * priceFor(data, item, "purchase_price");
+    if (item.date < start) {
+      row.last_stock -= item.quantity_returned;
+      row.modal_remaining -= modal;
+    } else {
+      row.returned += item.quantity_returned;
+      row.stock_loss += inventoryReturnLoss(data, item);
+      row.modal_remaining -= modal;
+    }
+  });
+  return [...rows.values()].map((row) => withMoney(data, row)).filter((row) => row.last_stock || row.sent || row.sold || row.returned);
 }
 
 function getStockRow(data, rows, pharmacy_id, product_id) {
@@ -250,6 +289,7 @@ function getStockRow(data, rows, pharmacy_id, product_id) {
       last_stock: 0,
       sent: 0,
       sold: 0,
+      returned: 0,
       remaining: 0,
       inventory_value: 0,
       omzet: 0,
@@ -257,6 +297,7 @@ function getStockRow(data, rows, pharmacy_id, product_id) {
       modal_delivered: 0,
       modal_sold: 0,
       modal_remaining: 0,
+      stock_loss: 0,
       profit: 0,
     });
   }
@@ -264,12 +305,24 @@ function getStockRow(data, rows, pharmacy_id, product_id) {
 }
 
 function withMoney(data, row) {
-  const remaining = row.last_stock + row.sent - row.sold;
+  const remaining = row.last_stock + row.sent - row.sold - row.returned;
   return {
     ...row,
     remaining,
     inventory_value: remaining * priceFor(data, row, "selling_price"),
   };
+}
+
+export function availableStock(data, pharmacy_id, product_id) {
+  return stockReportRows(data, {}, false).find((row) => row.pharmacy_id === pharmacy_id && row.product_id === product_id)?.remaining || 0;
+}
+
+export function validateInventoryReturn(data, item) {
+  const quantity = Number(item.quantity_returned);
+  if (!Number.isInteger(quantity) || quantity <= 0) throw new Error("Return quantity must be a positive whole number.");
+  const available = availableStock(data, item.pharmacy_id, item.product_id);
+  if (quantity > available) throw new Error(`Only ${available} item${available === 1 ? "" : "s"} are available to return.`);
+  return quantity;
 }
 
 function priceFor(data, row, key) {
@@ -321,9 +374,11 @@ export function totals(data, filters = {}) {
   const stockRows = stockReportRows(data, filters, false);
   const balanceRows = balanceReportRows(data, filters, false);
   const expenses = totalExpenses(data, filters);
+  const stockLoss = sum(stockRows, "stock_loss");
   return {
     sent: sum(stockRows, "sent"),
     sold: sum(stockRows, "sold"),
+    returned: sum(stockRows, "returned"),
     remaining: sum(stockRows, "remaining"),
     inventory_value: sum(stockRows, "inventory_value"),
     omzet: sum(stockRows, "omzet"),
@@ -331,10 +386,11 @@ export function totals(data, filters = {}) {
     modal_delivered: sum(stockRows, "modal_delivered"),
     modal_sold: sum(stockRows, "modal_sold"),
     modal_remaining: sum(stockRows, "modal_remaining"),
+    stock_loss: stockLoss,
     gross_profit: sum(stockRows, "profit"),
     paid: sum(balanceRows, "paid"),
     expenses,
-    profit: sum(stockRows, "profit") - expenses,
+    profit: sum(stockRows, "profit") - expenses - stockLoss,
     unpaid: sum(balanceRows, "balance"),
     cash_earned: sum(balanceRows, "paid") - sum(stockRows, "modal_sold") - expenses,
   };

@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { hasSupabaseConfig, supabase } from "./supabase.js";
 import {
+  availableStock,
   balanceReportRows,
   dashboardInsight,
   deliveries,
@@ -40,14 +41,22 @@ import {
   stockReportRows,
   today,
   totals,
+  validateInventoryReturn,
 } from "./reports.js";
 import "../styles.css";
 
 const THEME_KEY = "herbal_theme";
-const APP_VERSION = "2026-06-25.2";
+const APP_VERSION = "2026-07-26.3";
 const money = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
-const ownerTabs = ["Dashboard", "Products", "Pharmacies", "Inventory", "Movements", "Deliveries", "Sales", "Payments", "Expenses", "Finance", "Reports", "Team", "Audit"];
-const salespersonTabs = ["Inventory", "Movements", "Deliveries", "Sales", "Payments"];
+const ownerTabs = ["Dashboard", "Products", "Pharmacies", "Inventory", "Movements", "Deliveries", "Sales", "Returns", "Payments", "Expenses", "Finance", "Reports", "Team", "Audit"];
+const salespersonTabs = ["Inventory", "Movements", "Deliveries", "Sales", "Returns", "Payments"];
+const navGroups = [
+  { label: "Overview", tabs: ["Dashboard"] },
+  { label: "Setup", tabs: ["Products", "Pharmacies"] },
+  { label: "Operations", tabs: ["Inventory", "Movements", "Deliveries", "Sales", "Returns"] },
+  { label: "Finance", tabs: ["Payments", "Expenses", "Finance", "Reports"] },
+  { label: "Administration", tabs: ["Team", "Audit"] },
+];
 const tabIcons = {
   Dashboard: LayoutDashboard,
   Products: Package,
@@ -56,6 +65,7 @@ const tabIcons = {
   Movements: ClipboardList,
   Deliveries: Truck,
   Sales: CircleDollarSign,
+  Returns: Package,
   Payments: WalletCards,
   Expenses: ReceiptText,
   Finance: WalletCards,
@@ -200,6 +210,7 @@ function Tracker({ user, theme, toggleTheme }) {
         <section className="tab-page" hidden={activeTab !== "Movements"}><InventoryMovements data={data} filters={filters} setFilters={setFilters} showCreator={isOwner} /></section>
         <section className="tab-page" hidden={activeTab !== "Deliveries"}><Deliveries data={data} filters={filters} setFilters={setFilters} run={run} userId={user.id} businessId={business?.id} defaultPharmacyId={quickPharmacyId} quickActionKey={quickAction.tab === "Deliveries" ? quickAction.key : 0} canCreate canManage={isOwner} /></section>
         <section className="tab-page" hidden={activeTab !== "Sales"}><Sales data={data} filters={filters} setFilters={setFilters} run={run} userId={user.id} businessId={business?.id} defaultPharmacyId={quickPharmacyId} quickActionKey={quickAction.tab === "Sales" ? quickAction.key : 0} canDelete={isOwner} /></section>
+        <section className="tab-page" hidden={activeTab !== "Returns"}><InventoryReturns data={data} filters={filters} setFilters={setFilters} run={run} userId={user.id} businessId={business?.id} defaultPharmacyId={quickPharmacyId} quickActionKey={quickAction.tab === "Returns" ? quickAction.key : 0} canDelete={isOwner} /></section>
         <section className="tab-page" hidden={activeTab !== "Payments"}><Payments data={data} run={run} userId={user.id} businessId={business?.id} defaultPharmacyId={quickPharmacyId} quickActionKey={quickAction.tab === "Payments" ? quickAction.key : 0} canDelete={isOwner} /></section>
         {isOwner && <section className="tab-page" hidden={activeTab !== "Expenses"}><Expenses data={data} run={run} userId={user.id} businessId={business?.id} /></section>}
         {isOwner && <section className="tab-page" hidden={activeTab !== "Finance"}><Finance data={data} filters={filters} setFilters={setFilters} /></section>}
@@ -221,9 +232,16 @@ function AppSidebar({ user, tabs, activeTab, setActiveTab }) {
       </div>
     </div>
     <nav aria-label="Primary navigation">
-      {tabs.map((tab) => {
-        const Icon = tabIcons[tab];
-        return <button key={tab} className={activeTab === tab ? "active" : ""} aria-current={activeTab === tab ? "page" : undefined} onClick={() => setActiveTab(tab)}><Icon /> <span>{tab}</span></button>;
+      {navGroups.map((group) => {
+        const visibleGroupTabs = group.tabs.filter((tab) => tabs.includes(tab));
+        if (!visibleGroupTabs.length) return null;
+        return <div className="nav-group" role="group" aria-label={group.label} key={group.label}>
+          <span className="nav-group-label" aria-hidden="true">{group.label}</span>
+          {visibleGroupTabs.map((tab) => {
+            const Icon = tabIcons[tab];
+            return <button key={tab} className={activeTab === tab ? "active" : ""} aria-current={activeTab === tab ? "page" : undefined} onClick={() => setActiveTab(tab)}><Icon /> <span>{tab}</span></button>;
+          })}
+        </div>;
       })}
     </nav>
     <div className="sidebar-footer">
@@ -280,6 +298,7 @@ function Dashboard({ data, filters, setFilters, insight, setInsight }) {
       details: [
         { label: filters.month ? "Stock sent this month" : "Total stock sent", value: t.sent },
         { label: filters.month ? "Sold this month" : "Total quantity sold", value: t.sold, tone: "green" },
+        { label: filters.month ? "Returned this month" : "Total quantity returned", value: t.returned, tone: "red" },
       ],
     },
     {
@@ -287,6 +306,12 @@ function Dashboard({ data, filters, setFilters, insight, setInsight }) {
       details: [
         { label: "Monthly capital sent", value: money.format(t.modal_delivered) },
         { label: "Cost of sold items", value: money.format(t.modal_sold) },
+      ],
+    },
+    {
+      label: "Kerugian stok", primaryLabel: filters.month ? "Damaged/expired this month" : "Damaged/expired returns", value: money.format(t.stock_loss), icon: ReceiptText, tone: "red",
+      details: [
+        { label: "Valued at purchase cost", value: money.format(t.stock_loss), tone: "red" },
       ],
     },
   ];
@@ -341,6 +366,7 @@ function SalespersonWorkflow({ data, userId, pharmacyId, setPharmacyId, openQuic
       <button type="button" disabled={!pharmacyId} onClick={() => openQuick("Sales")}><CircleDollarSign /> <span>Sale</span></button>
       <button type="button" disabled={!pharmacyId} onClick={() => openQuick("Payments")}><WalletCards /> <span>Payment</span></button>
       <button type="button" disabled={!pharmacyId} onClick={() => openQuick("Deliveries")}><Truck /> <span>Delivery</span></button>
+      <button type="button" disabled={!pharmacyId} onClick={() => openQuick("Returns")}><Package /> <span>Return</span></button>
     </div>
     {pharmacyId && <div className="quick-stock">
       {stockRows.length ? stockRows.map((row) => <span key={`${row.pharmacy_id}-${row.product_id}`}><b>{row.remaining}</b>{row.product}</span>) : <span className="muted">No stock at this pharmacy yet.</span>}
@@ -507,7 +533,7 @@ function InventoryMovements({ data, filters, setFilters, showCreator = false }) 
       <MonthFilter filters={filters} setFilters={setFilters} />
       <Lookup label="Pharmacy" value={filters.pharmacyId} set={(pharmacyId) => setFilters({ ...filters, pharmacyId })} options={data.pharmacies} placeholder="All pharmacies" />
       <Lookup label="Product" value={filters.productId} set={(productId) => setFilters({ ...filters, productId })} options={data.products} placeholder="All products" />
-      <label>Type<select value={type} onChange={(event) => setType(event.target.value)}><option value="">All movements</option><option>Delivery</option><option>Sale</option></select></label>
+      <label>Type<select value={type} onChange={(event) => setType(event.target.value)}><option value="">All movements</option><option>Delivery</option><option>Sale</option><option>Return</option></select></label>
     </section>
     <Table mobileCards={false} headers={headers} rows={rows} render={(row) => {
       const cells = [row.date, row.type, row.ref, row.pharmacy, row.product, row.qty_in || "", row.qty_out || "", money.format(row.unit_cost), money.format(row.value)];
@@ -649,6 +675,58 @@ function SaleForm({ data, edit, defaultPharmacyId = "", clear, onSave }) {
     <Lines label="Products" rows={form.items} products={products} qtyKey="quantity_sold" set={(items) => setForm({ ...form, items })} />
     <Field label="Notes" value={form.notes} set={(notes) => setForm({ ...form, notes })} wide textarea />
     <Actions editing={Boolean(edit)} clear={cancel} disabled={saving} />
+  </FormGrid>;
+}
+
+function InventoryReturns({ data, filters, setFilters, run, userId, businessId, defaultPharmacyId = "", quickActionKey = 0, canDelete = true }) {
+  const [filter, setFilter] = useState("");
+  const [formOpen, setFormOpen] = useState(false);
+  const rows = data.inventoryReturns
+    .filter((row) => !filters.month || row.date?.startsWith(filters.month))
+    .filter((row) => !filter || row.pharmacy_id === filter)
+    .sort((a, b) => byText(b.date, a.date) || byCode(a, b));
+  const headers = canDelete ? ["Code", "Date", "Pharmacy", "Product", "Quantity", "Reason", "Created by", "Notes", "Action"] : ["Code", "Date", "Pharmacy", "Product", "Quantity", "Reason", "Notes"];
+  useEffect(() => {
+    if (quickActionKey) setFormOpen(true);
+  }, [quickActionKey]);
+  return <CrudPage
+    title="Inventory Returns"
+    actionLabel="Add return"
+    formTitle="Record inventory return"
+    formOpen={formOpen}
+    onAdd={() => setFormOpen(true)}
+    closeForm={() => setFormOpen(false)}
+    form={<InventoryReturnForm data={data} defaultPharmacyId={defaultPharmacyId} onSave={async (item) => {
+      const result = await run(() => saveInventoryReturn(item, userId, businessId, data), "Inventory return recorded.");
+      if (result.ok) setFormOpen(false);
+      return result;
+    }} />}
+    filter={<><MonthFilter filters={filters} setFilters={setFilters} /><Lookup label="Filter returns by pharmacy" value={filter} set={setFilter} options={data.pharmacies} placeholder="All pharmacies" /></>}
+    table={<Table headers={headers} rows={rows} render={(row) => {
+      const cells = [row.code, row.date, pharmacyName(data, row.pharmacy_id), productName(data, row.product_id), row.quantity_returned, titleCase(row.reason)];
+      if (canDelete) cells.push(creatorName(data, row.owner_id));
+      cells.push(row.notes);
+      if (canDelete) cells.push(<DeleteButton onClick={() => run(() => removeInventoryReturn(row, userId), "Inventory return deleted.")} />);
+      return cells;
+    }} />}
+  />;
+}
+
+function InventoryReturnForm({ data, defaultPharmacyId = "", onSave }) {
+  const [form, setForm] = useState(blankInventoryReturn(data, defaultPharmacyId));
+  const [saving, submit] = useSubmitLock();
+  const products = form.pharmacy_id
+    ? data.products.filter((product) => availableStock(data, form.pharmacy_id, product.id) > 0)
+    : [];
+  const available = form.pharmacy_id && form.product_id ? availableStock(data, form.pharmacy_id, form.product_id) : 0;
+  return <FormGrid onSubmit={() => submit(() => onSave(form), () => setForm(blankInventoryReturn(data, defaultPharmacyId)))}>
+    <Field label="Date" type="date" value={form.date} set={(date) => setForm({ ...form, date })} required />
+    <Lookup label="Pharmacy" value={form.pharmacy_id} set={(pharmacy_id) => setForm({ ...form, pharmacy_id, product_id: "" })} options={data.pharmacies} required />
+    <Lookup label="Product" value={form.product_id} set={(product_id) => setForm({ ...form, product_id })} options={products} placeholder={form.pharmacy_id ? "Choose product in stock" : "Choose pharmacy first"} required />
+    <Field label={`Quantity${available ? ` (available: ${available})` : ""}`} type="number" value={form.quantity_returned} set={(quantity_returned) => setForm({ ...form, quantity_returned })} min="1" max={available || undefined} required />
+    <label>Reason<select value={form.reason} onChange={(event) => setForm({ ...form, reason: event.target.value })} required><option value="">Choose reason</option><option value="damaged">Damaged</option><option value="expired">Expired</option></select></label>
+    <Field label="Notes" value={form.notes} set={(notes) => setForm({ ...form, notes })} wide textarea />
+    <Actions disabled={saving} />
   </FormGrid>;
 }
 
@@ -835,6 +913,8 @@ function Reports({ data, filters, setFilters }) {
     ["Unpaid balance", money.format(t.unpaid)],
     ["Capital cost", money.format(t.modal)],
     ["Monthly capital sent", money.format(t.modal_delivered)],
+    ["Returned quantity", t.returned],
+    ["Stock loss", money.format(t.stock_loss)],
     ["Gross profit", money.format(t.gross_profit)],
     ["Expenses", money.format(t.expenses)],
     ["Net profit", money.format(t.profit)],
@@ -848,7 +928,7 @@ function Reports({ data, filters, setFilters }) {
           <h3>Stock and Balance Report</h3>
           <div className="inline">
             <button onClick={() => exportMonthlyReport(filters.month || today().slice(0, 7), summary, stockRows, moneyRows)}>Monthly CSV</button>
-            <button onClick={() => exportCsv("stock-report", stockRows, ["pharmacy", "product", "last_stock", "sent", "sold", "remaining", "inventory_value", "omzet", "modal", "modal_delivered", "modal_sold", "modal_remaining", "profit"])}>Stock CSV</button>
+            <button onClick={() => exportCsv("stock-report", stockRows, ["pharmacy", "product", "last_stock", "sent", "sold", "returned", "remaining", "inventory_value", "omzet", "modal", "modal_delivered", "modal_sold", "modal_remaining", "stock_loss", "profit"])}>Stock CSV</button>
             <button onClick={() => exportCsv("balance-report", balanceRows, ["pharmacy", "inventory_value", "omzet", "modal", "modal_delivered", "modal_sold", "modal_remaining", "paid", "balance"])}>Balance CSV</button>
           </div>
         </div>
@@ -862,7 +942,7 @@ function Reports({ data, filters, setFilters }) {
       </section>
       <section className="cards">{summary.map(([label, value]) => <Metric key={label} label={label} value={value} />)}</section>
       <h3>Stock Report</h3>
-      <Table mobileCards={false} headers={["Pharmacy", "Product", "Last stock", "Sent", "Sold", "Remaining"]} rows={stockRows} render={(row) => [row.pharmacy, row.product, row.last_stock, row.sent, row.sold, row.remaining]} />
+      <Table mobileCards={false} headers={["Pharmacy", "Product", "Last stock", "Sent", "Sold", "Returned", "Remaining", "Stock loss"]} rows={stockRows} render={(row) => [row.pharmacy, row.product, row.last_stock, row.sent, row.sold, row.returned, row.remaining, money.format(row.stock_loss)]} />
       <h3>Pharmacy Money</h3>
       <Table mobileCards={false} headers={["Pharmacy", "Sales value", "Payment received", "Unpaid balance", "Capital cost", "Monthly capital sent", "Profit", "Cash earned"]} rows={moneyRows} render={(row) => [row.pharmacy, money.format(row.omzet), money.format(row.paid), money.format(row.balance), money.format(row.modal), money.format(row.modal_delivered), money.format(row.profit), money.format(row.cash_earned)]} />
     </>
@@ -996,13 +1076,13 @@ function useSubmitLock() {
   return [saving, submit];
 }
 
-function Field({ label, value, set, type = "text", required = false, wide = false, textarea = false, options = [] }) {
+function Field({ label, value, set, type = "text", required = false, wide = false, textarea = false, options = [], min, max }) {
   const Tag = textarea ? "textarea" : "input";
   const [open, setOpen] = useState(false);
   const choices = [...new Set(options.filter(Boolean).map(String))].sort(byText);
   const suggestions = choices.filter((choice) => lookupText(choice).includes(lookupText(value))).slice(0, 8);
   const className = [wide && "wide", choices.length && "lookup"].filter(Boolean).join(" ");
-  return <label className={className}>{label}<Tag type={type} value={value || ""} onFocus={() => setOpen(true)} onChange={(event) => { set(event.target.value); setOpen(true); }} onBlur={() => setOpen(false)} required={required} />
+  return <label className={className}>{label}<Tag type={type} value={value || ""} min={min} max={max} onFocus={() => setOpen(true)} onChange={(event) => { set(event.target.value); setOpen(true); }} onBlur={() => setOpen(false)} required={required} />
     {open && suggestions.length > 0 && <div className="lookup-options">{suggestions.map((choice) => <button type="button" key={choice} onMouseDown={(event) => { event.preventDefault(); set(choice); setOpen(false); }}><span>{choice}</span></button>)}</div>}
   </label>;
 }
@@ -1206,13 +1286,14 @@ async function loadMemberships(userId) {
 
 async function loadAll(businessId, role) {
   const ownerOnly = role === "owner";
-  const [products, pharmacies, deliveryBatches, deliveryItems, salesReports, salesItems, payments, expenses, businessMembers, businessInvites, auditLogs] = await Promise.all([
+  const [products, pharmacies, deliveryBatches, deliveryItems, salesReports, salesItems, inventoryReturns, payments, expenses, businessMembers, businessInvites, auditLogs] = await Promise.all([
     select("products", businessId),
     select("pharmacies", businessId),
     select("delivery_batches", businessId),
     select("delivery_items", businessId),
     select("sales_reports", businessId),
     select("sales_items", businessId),
+    select("inventory_returns", businessId),
     select("payments", businessId),
     ownerOnly ? select("expenses", businessId) : Promise.resolve([]),
     select("business_members", businessId),
@@ -1226,6 +1307,7 @@ async function loadAll(businessId, role) {
     deliveryItems,
     salesReports,
     salesItems,
+    inventoryReturns,
     payments,
     expenses,
     businessMembers,
@@ -1330,6 +1412,24 @@ async function saveSale(item, owner_id, business_id, products = []) {
   await logAudit(business_id, owner_id, action, "sale", row.code, { date: row.date, pharmacy_id: row.pharmacy_id, lines: items.length });
 }
 
+async function saveInventoryReturn(item, owner_id, business_id, data) {
+  const quantity_returned = validateInventoryReturn(data, item);
+  const code = await nextCode("inventory_returns", "R", business_id);
+  await insertOne("inventory_returns", {
+    owner_id,
+    business_id,
+    code,
+    date: item.date,
+    pharmacy_id: item.pharmacy_id,
+    product_id: item.product_id,
+    quantity_returned,
+    reason: item.reason,
+    notes: item.notes,
+    purchase_price: snapshotPrice(item, data.products, "purchase_price"),
+  });
+  await logAudit(business_id, owner_id, "create", "inventory return", code, { date: item.date, pharmacy_id: item.pharmacy_id, product_id: item.product_id, quantity_returned, reason: item.reason });
+}
+
 async function savePayment(item, owner_id, business_id) {
   const action = item.id ? "update" : "create";
   const row = { ...item, code: item.id ? item.code : await nextCode("payments", "PAY", business_id), owner_id: item.owner_id || owner_id, business_id, amount_paid: Number(item.amount_paid) };
@@ -1424,15 +1524,15 @@ function mergeLines(lines, qtyKey) {
 }
 
 async function removeProduct(row, businessId, actorId) {
-  const used = await referenceCount("delivery_items", "product_id", row.id, businessId) + await referenceCount("sales_items", "product_id", row.id, businessId);
-  if (used) throw new Error("Cannot delete this product because it is used in deliveries or sales. Edit its name/notes instead.");
+  const used = await referenceCount("delivery_items", "product_id", row.id, businessId) + await referenceCount("sales_items", "product_id", row.id, businessId) + await referenceCount("inventory_returns", "product_id", row.id, businessId);
+  if (used) throw new Error("Cannot delete this product because it is used in deliveries, sales, or returns. Edit its name/notes instead.");
   await remove("products", row.id, "product");
   await logAudit(businessId, actorId, "delete", "product", row.code, { name: row.name });
 }
 
 async function removePharmacy(row, businessId, actorId) {
-  const used = await referenceCount("delivery_batches", "pharmacy_id", row.id, businessId) + await referenceCount("sales_reports", "pharmacy_id", row.id, businessId) + await referenceCount("payments", "pharmacy_id", row.id, businessId);
-  if (used) throw new Error("Cannot delete this pharmacy because it is used in deliveries, sales, or payments. Edit its name/notes instead.");
+  const used = await referenceCount("delivery_batches", "pharmacy_id", row.id, businessId) + await referenceCount("sales_reports", "pharmacy_id", row.id, businessId) + await referenceCount("inventory_returns", "pharmacy_id", row.id, businessId) + await referenceCount("payments", "pharmacy_id", row.id, businessId);
+  if (used) throw new Error("Cannot delete this pharmacy because it is used in deliveries, sales, returns, or payments. Edit its name/notes instead.");
   await remove("pharmacies", row.id, "pharmacy");
   await logAudit(businessId, actorId, "delete", "pharmacy", row.code, { name: row.name });
 }
@@ -1481,6 +1581,11 @@ async function removeSaleItem(item, actorId) {
   }
 }
 
+async function removeInventoryReturn(row, actorId) {
+  await remove("inventory_returns", row.id, "inventory return");
+  await logAudit(row.business_id, actorId, "delete", "inventory return", row.code, { date: row.date, pharmacy_id: row.pharmacy_id, product_id: row.product_id, quantity_returned: row.quantity_returned, reason: row.reason });
+}
+
 async function removePayment(row, actorId) {
   await remove("payments", row.id, "payment");
   await logAudit(row.business_id, actorId, "delete", "payment", row.code, { date: row.date, pharmacy_id: row.pharmacy_id, amount_paid: row.amount_paid });
@@ -1507,6 +1612,10 @@ function blankSale(data, pharmacy_id = "") {
   return { code: makeCode("S", data.salesReports), date: today(), pharmacy_id, notes: "", items: [{ product_id: "", quantity_sold: 1 }] };
 }
 
+function blankInventoryReturn(data, pharmacy_id = "") {
+  return { code: makeCode("R", data.inventoryReturns), date: today(), pharmacy_id, product_id: "", quantity_returned: 1, reason: "", notes: "" };
+}
+
 function blankPayment(data, pharmacy_id = "") {
   return { code: makeCode("PAY", data.payments), date: today(), pharmacy_id, amount_paid: "", notes: "" };
 }
@@ -1529,9 +1638,7 @@ function snapshotPrice(line, products, key) {
 }
 
 function stockAt(data, pharmacy_id, product_id) {
-  const sent = deliveries(data).filter((row) => row.pharmacy_id === pharmacy_id && row.product_id === product_id).reduce((total, row) => total + row.quantity_sent, 0);
-  const sold = sales(data).filter((row) => row.pharmacy_id === pharmacy_id && row.product_id === product_id).reduce((total, row) => total + row.quantity_sold, 0);
-  return sent - sold;
+  return availableStock(data, pharmacy_id, product_id);
 }
 
 function includes(row, query) {
@@ -1611,8 +1718,8 @@ function exportMonthlyReport(month, summary, stockRows, moneyRows) {
     ...summary,
     [],
     ["Stock"],
-    ["Pharmacy", "Product", "Last stock", "Sent", "Sold", "Remaining"],
-    ...stockRows.map((row) => [row.pharmacy, row.product, row.last_stock, row.sent, row.sold, row.remaining]),
+    ["Pharmacy", "Product", "Last stock", "Sent", "Sold", "Returned", "Remaining", "Stock loss"],
+    ...stockRows.map((row) => [row.pharmacy, row.product, row.last_stock, row.sent, row.sold, row.returned, row.remaining, row.stock_loss]),
     [],
     ["Pharmacy money"],
     ["Pharmacy", "Sales value", "Payment received", "Unpaid balance", "Capital cost", "Monthly capital sent", "Profit", "Cash earned"],

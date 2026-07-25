@@ -508,3 +508,112 @@ create policy "member read payments" on payments for select using (public.is_bus
 create policy "member insert payments" on payments for insert with check (public.is_business_member(business_id) and owner_id = auth.uid());
 create policy "owner manage payments" on payments for all using (public.is_business_owner(business_id)) with check (public.is_business_owner(business_id));
 create policy "owner manage expenses" on expenses for all using (public.is_business_owner(business_id)) with check (public.is_business_owner(business_id));
+
+create table if not exists inventory_returns (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  business_id uuid not null references businesses(id) on delete cascade,
+  code text not null,
+  date date not null,
+  pharmacy_id uuid not null references pharmacies(id) on delete restrict,
+  product_id uuid not null references products(id) on delete restrict,
+  quantity_returned integer not null check (quantity_returned > 0),
+  reason text not null check (reason in ('damaged', 'expired')),
+  purchase_price numeric not null default 0 check (purchase_price >= 0),
+  notes text default '',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (business_id, code)
+);
+
+create index if not exists inventory_returns_owner_id_idx on inventory_returns(owner_id);
+create index if not exists inventory_returns_pharmacy_id_idx on inventory_returns(pharmacy_id);
+create index if not exists inventory_returns_product_id_idx on inventory_returns(product_id);
+create index if not exists inventory_returns_stock_lookup_idx on inventory_returns(business_id, pharmacy_id, product_id);
+
+alter table inventory_returns enable row level security;
+
+drop policy if exists "member read inventory returns" on inventory_returns;
+drop policy if exists "member insert inventory returns" on inventory_returns;
+drop policy if exists "owner delete inventory returns" on inventory_returns;
+
+create policy "member read inventory returns" on inventory_returns
+for select to authenticated
+using (public.is_business_member(business_id));
+
+create policy "member insert inventory returns" on inventory_returns
+for insert to authenticated
+with check (public.is_business_member(business_id) and owner_id = (select auth.uid()));
+
+create policy "owner delete inventory returns" on inventory_returns
+for delete to authenticated
+using (public.is_business_owner(business_id));
+
+grant select, insert, delete on inventory_returns to authenticated;
+
+create or replace function public.validate_inventory_return_stock()
+returns trigger
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  available_quantity bigint;
+begin
+  perform pg_advisory_xact_lock(hashtextextended(new.business_id::text || ':' || new.pharmacy_id::text || ':' || new.product_id::text, 0));
+
+  if not exists (
+    select 1 from public.pharmacies
+    where id = new.pharmacy_id and business_id = new.business_id
+  ) then
+    raise exception 'Pharmacy does not belong to this business.';
+  end if;
+
+  if not exists (
+    select 1 from public.products
+    where id = new.product_id and business_id = new.business_id
+  ) then
+    raise exception 'Product does not belong to this business.';
+  end if;
+
+  select greatest(0,
+    coalesce((
+      select sum(item.quantity_sent)
+      from public.delivery_items item
+      join public.delivery_batches batch on batch.id = item.batch_id
+      where item.business_id = new.business_id
+        and batch.pharmacy_id = new.pharmacy_id
+        and item.product_id = new.product_id
+    ), 0)
+    - coalesce((
+      select sum(item.quantity_sold)
+      from public.sales_items item
+      join public.sales_reports report on report.id = item.report_id
+      where item.business_id = new.business_id
+        and report.pharmacy_id = new.pharmacy_id
+        and item.product_id = new.product_id
+    ), 0)
+    - coalesce((
+      select sum(item.quantity_returned)
+      from public.inventory_returns item
+      where item.business_id = new.business_id
+        and item.pharmacy_id = new.pharmacy_id
+        and item.product_id = new.product_id
+    ), 0)
+  ) into available_quantity;
+
+  if new.quantity_returned > available_quantity then
+    raise exception 'Only % item(s) are available to return.', available_quantity
+      using errcode = '23514';
+  end if;
+
+  return new;
+end;
+$$;
+
+revoke execute on function public.validate_inventory_return_stock() from public, anon, authenticated;
+
+drop trigger if exists inventory_returns_validate_stock on inventory_returns;
+create trigger inventory_returns_validate_stock
+before insert on inventory_returns
+for each row execute function public.validate_inventory_return_stock();
