@@ -1,0 +1,16 @@
+"Laporan periode","2026-09-01 sampai 2026-09-09"
+"Cakupan","Ringkasan: semua apotek; tabel: Semua apotek"
+"Definisi","Aktivitas dan saldo: 2026-09-01 sampai 2026-09-09. Stok dan selisih penjualan-pembayaran tidak mencakup catatan sebelumnya; nilainya merupakan perubahan selama periode ini, bukan saldo akhir. Harga pokok penjualan (HPP) adalah jumlah terjual dikali harga beli. Laba penjualan = pendapatan penjualan dikurangi HPP. Laba setelah kerugian & pengeluaran juga dikurangi kerugian stok rusak/kedaluwarsa dan pengeluaran tercatat. Pembayaran dikurangi HPP & pengeluaran memakai periode pembayaran di atas serta HPP dan pengeluaran periode aktivitas; kerugian stok tidak dikurangkan. Tagihan atau selisih negatif berarti kelebihan pembayaran pada periode tersebut. Nilai stok sebelum penjualan & retur mencakup nilai awal ditambah pengiriman, sebelum penjualan dan retur periode ini; retur sebelumnya belum dikurangkan. Nilai sisa stok (harga jual) memakai harga produk saat ini."
+"Ringkasan apotek","Pendapatan penjualan mengikuti periode tagihan; pembayaran mengikuti periode pilihan; laba penjualan mengikuti periode aktivitas. Pembayaran dikurangi HPP belum dikurangi pengeluaran dan kerugian stok."
+
+"Ringkasan"
+"Metrik","Nilai"
+"Pendapatan penjualan (Rp)",54000
+
+"Stok"
+"Apotek","Produk","Stok awal (unit)","Dikirim (unit)","Terjual (unit)","Diretur (unit)","Sisa stok (unit)","Kerugian stok rusak/kedaluwarsa (Rp)"
+"Apotek contoh dengan nama yang cukup panjang","Produk herbal contoh dengan nama yang panjang",20,0,3,1,16,10000
+
+"Keuangan apotek"
+"Apotek","Pendapatan penjualan (Rp)","Pembayaran diterima (Rp)","Selisih penjualan & pembayaran (Rp)","Nilai stok sebelum penjualan & retur (Rp)","Nilai stok dikirim (harga beli, Rp)","Laba penjualan (Rp)","Pembayaran dikurangi HPP (Rp)"
+"Apotek contoh dengan nama yang cukup panjang",54000,0,-6000,200000,0,24000,-30000

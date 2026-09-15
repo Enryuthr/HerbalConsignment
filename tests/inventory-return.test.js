@@ -7,7 +7,8 @@ const styles = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
 const saveReturn = source.slice(source.indexOf("async function saveInventoryReturn"), source.indexOf("async function savePayment"));
 
 assert.match(source, /select\("inventory_returns", businessId\)/);
-assert.match(source, /actionLabel="Add return"/);
+assert.match(source, /inventory_returns: "id"/);
+assert.match(source, /actionLabel="Tambah retur"/);
 assert.ok(saveReturn.indexOf("validateInventoryReturn") < saveReturn.indexOf('insertOne("inventory_returns"'));
 assert.match(schema, /reason text not null check \(reason in \('damaged', 'expired'\)\)/);
 assert.match(schema, /before insert on inventory_returns[\s\S]*validate_inventory_return_stock/);

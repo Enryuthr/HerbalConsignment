@@ -1,0 +1,16 @@
+"Period report","2026-09-01 to 2026-09-09"
+"Scope","Summary: all pharmacies; tables: All pharmacies"
+"Definitions","Activity and balances: 2026-09-01 to 2026-09-09. Stock and sales less payments exclude earlier records; these are period changes, not closing balances. Sales profit = sales revenue less sold stock cost. Profit after losses & expenses also deducts damaged/expired stock cost and recorded expenses. Payments less sold cost & expenses uses the payment period above and activity-period costs; it excludes stock losses. Sales less payments: positive means sales exceed payments; negative means payments exceed sales. Stock cost before sales & returns includes opening cost plus deliveries, before this period's sales and returns; prior returns are not deducted from this measure. Remaining stock at selling price uses current product prices."
+"Pharmacy totals","Sales revenue and payments use the balance period; sales profit uses the activity period. Payments less sold stock cost excludes expenses and stock losses."
+
+"Summary"
+"Metric","Value"
+"Sales revenue (Rp)",54000
+
+"Stock"
+"Pharmacy","Product","Opening stock (units)","Delivered (units)","Sold (units)","Returned (units)","Remaining stock (units)","Damaged/expired stock loss (Rp)"
+"Example pharmacy with a long name","Herbal product with a long descriptive name",20,0,3,1,16,10000
+
+"Pharmacy money"
+"Pharmacy","Sales revenue (Rp)","Payments received (Rp)","Sales less payments (Rp)","Stock cost before sales & returns (Rp)","Delivered stock at cost (Rp)","Sales profit (Rp)","Payments less sold stock cost (Rp)"
+"Example pharmacy with a long name",54000,60000,-6000,200000,0,24000,30000

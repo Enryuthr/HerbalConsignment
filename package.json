@@ -4,9 +4,10 @@
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "test": "node tests/report.test.js && node tests/sales-delete.test.js && node tests/delivery-save.test.js && node tests/inventory-return.test.js && node tests/navigation.test.js"
+    "test": "node tests/report.test.js && node tests/sales-delete.test.js && node tests/delivery-save.test.js && node tests/inventory-return.test.js && node tests/navigation.test.js && node tests/ui.test.js && node tests/metric-labels.test.js"
   },
   "dependencies": {
+    "@base-ui/react": "^1.8.0",
     "@supabase/supabase-js": "^2.47.10",
     "@tailwindcss/vite": "^4.3.2",
     "@vitejs/plugin-react": "^4.3.4",

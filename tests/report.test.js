@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { availableStock, balanceReportRows, financeCashbookRows, inventoryMovementRows, inventoryReturnLoss, stockReportRows, totals, validateInventoryReturn } from "../src/reports.js";
+import { availableStock, balanceReportRows, dashboardInsight, financeCashbookRows, inventoryMovementRows, inventoryReturnLoss, stockReportRows, totals, validateInventoryReturn } from "../src/reports.js";
 
 const data = {
   products: [{ id: "p1", code: "P001", name: "Oil", purchase_price: 10000, selling_price: 15000 }],
@@ -21,7 +21,10 @@ const data = {
     { id: "si2", report_id: "sr2", product_id: "p1", quantity_sold: 4 },
   ],
   inventoryReturns: [{ id: "r1", code: "R001", date: "2026-06-11", pharmacy_id: "ph1", product_id: "p1", quantity_returned: 2, reason: "damaged", purchase_price: 10000 }],
-  payments: [{ id: "pay1", code: "PAY001", date: "2026-06-12", pharmacy_id: "ph1", amount_paid: 30000 }],
+  payments: [
+    { id: "pay0", code: "PAY000", date: "2026-05-31", pharmacy_id: "ph1", amount_paid: 70000 },
+    { id: "pay1", code: "PAY001", date: "2026-06-12", pharmacy_id: "ph1", amount_paid: 30000 },
+  ],
   expenses: [{ id: "e1", code: "E001", date: "2026-06-03", category: "Gasoline", amount: 5000 }],
 };
 
@@ -47,10 +50,20 @@ assert.equal(total.stock_loss, 20000);
 assert.equal(total.gross_profit, 20000);
 assert.equal(total.omzet, 60000);
 assert.equal(total.paid, 30000);
+assert.equal(total.unpaid, -10000);
 assert.equal(total.expenses, 5000);
 assert.equal(total.profit, -5000);
 assert.equal(total.cash_earned, -15000);
-assert.equal(balance.balance, 60000);
+assert.deepEqual(dashboardInsight(data, {}, "topNetMargin"), [{ label: "Oil", value: 10000 }]);
+const monthlyTopProductData = {
+  ...data,
+  products: [...data.products, { id: "p2", code: "P002", name: "Herbal", purchase_price: 8000, selling_price: 12000 }],
+  salesReports: [...data.salesReports, { id: "sr3", code: "S003", date: "2026-05-26", pharmacy_id: "ph1" }],
+  salesItems: [...data.salesItems, { id: "si3", report_id: "sr3", product_id: "p2", quantity_sold: 20 }],
+};
+assert.deepEqual(dashboardInsight(monthlyTopProductData, filters, "topProducts"), [{ label: "Oil", value: 4 }]);
+assert.equal(balance.paid, 30000);
+assert.equal(balance.balance, -10000);
 assert.equal(movements.length, 3);
 assert.equal(movements[0].type, "Return");
 assert.equal(movements[0].qty_out, 2);
@@ -61,7 +74,7 @@ assert.equal(movements[2].qty_in, 5);
 assert.equal(inventoryMovementRows(data, { ...filters, productId: "missing" }).length, 0);
 assert.equal(availableStock(data, "ph1", "p1"), 7);
 assert.equal(validateInventoryReturn(data, { pharmacy_id: "ph1", product_id: "p1", quantity_returned: 7 }), 7);
-assert.throws(() => validateInventoryReturn(data, { pharmacy_id: "ph1", product_id: "p1", quantity_returned: 8 }), /Only 7 items are available to return/);
+assert.throws(() => validateInventoryReturn(data, { pharmacy_id: "ph1", product_id: "p1", quantity_returned: 8 }), /Hanya 7 unit yang tersedia untuk diretur/);
 assert.equal(inventoryReturnLoss(data, { product_id: "p1", quantity_returned: 2, reason: "expired", purchase_price: 10000 }), 20000);
 assert.equal(inventoryReturnLoss(data, { product_id: "p1", quantity_returned: 2, reason: "restocked", purchase_price: 10000 }), 0);
 assert.equal(cashbook.length, 3);
@@ -98,6 +111,7 @@ assert.equal(repricedStock.stock_loss, 20000);
 assert.equal(repricedTotal.gross_profit, 20000);
 assert.equal(repricedTotal.profit, -5000);
 assert.equal(repricedTotal.cash_earned, -15000);
-assert.equal(repricedBalance.balance, 60000);
+assert.equal(repricedBalance.paid, 30000);
+assert.equal(repricedBalance.balance, -10000);
 
 console.log("report tests passed");

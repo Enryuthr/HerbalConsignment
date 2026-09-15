@@ -8,9 +8,10 @@ const groupSource = source.slice(source.indexOf("const navGroups"), source.index
 const groupedTabs = [...groupSource.matchAll(/tabs: (\[[^\n]+\])/g)].flatMap((match) => JSON.parse(match[1]));
 
 assert.deepEqual(groupedTabs, ownerTabs);
-assert.deepEqual([...groupSource.matchAll(/label: "([^"]+)"/g)].map((match) => match[1]), ["Overview", "Setup", "Operations", "Finance", "Administration"]);
+assert.deepEqual([...groupSource.matchAll(/label: "([^"]+)"/g)].map((match) => match[1]), ["Ringkasan", "Data utama", "Transaksi", "Finance", "Administrasi"]);
 assert.match(source, /group\.tabs\.filter\(\(tab\) => tabs\.includes\(tab\)\)/);
-assert.match(styles, /@media \(max-width: 980px\)[\s\S]*?\.sidebar nav \.nav-group \{\s*display: contents;/);
+assert.match(source, /title="Semua halaman" open={menuOpen}/);
+assert.match(source, /\["Sales", "Deliveries", "Payments", "Inventory"\]\.filter\(\(tab\) => tabs\.includes\(tab\)\)/);
 assert.match(styles, /\.sidebar nav \{[\s\S]*?overflow-y: auto;/);
 
 console.log("navigation regression tests passed");
