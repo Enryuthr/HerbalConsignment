@@ -1,0 +1,4 @@
+interface:
+  display_name: "Fifa Herbal Business Review"
+  short_description: "Review kuartalan Fifa Herbal dalam PowerPoint"
+  default_prompt: "Gunakan $fifa-herbal-business-review untuk membuat PowerPoint Bisnis Review Fifa Herbal Quartal 3 2026 dari data transaksi yang tersedia."

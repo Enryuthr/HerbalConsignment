@@ -1,18 +1,19 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { normalizeData, stockReportRows, validateInventoryReturn } from "../src/reports.js";
 
-const source = readFileSync(new URL("../src/main.jsx", import.meta.url), "utf8");
-const schema = readFileSync(new URL("../supabase/schema.sql", import.meta.url), "utf8");
-const styles = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
-const saveReturn = source.slice(source.indexOf("async function saveInventoryReturn"), source.indexOf("async function savePayment"));
+const data = normalizeData({
+  products: [{ id: "p1", name: "Produk", purchase_price: 100, selling_price: 150 }],
+  pharmacies: [{ id: "a1", name: "Apotek" }],
+  deliveryBatches: [{ id: "d1", date: "2026-09-01", pharmacy_id: "a1" }],
+  deliveryItems: [{ id: "di1", batch_id: "d1", product_id: "p1", quantity_sent: 5 }],
+  inventoryReturns: [],
+});
 
-assert.match(source, /select\("inventory_returns", businessId\)/);
-assert.match(source, /inventory_returns: "id"/);
-assert.match(source, /actionLabel="Tambah retur"/);
-assert.ok(saveReturn.indexOf("validateInventoryReturn") < saveReturn.indexOf('insertOne("inventory_returns"'));
-assert.match(schema, /reason text not null check \(reason in \('damaged', 'expired'\)\)/);
-assert.match(schema, /before insert on inventory_returns[\s\S]*validate_inventory_return_stock/);
-assert.match(schema, /if new\.quantity_returned > available_quantity then/);
-assert.match(styles, /\.sidebar nav \{[\s\S]*?min-height: 0;[\s\S]*?overflow-y: auto;/);
+assert.equal(validateInventoryReturn(data, { pharmacy_id: "a1", product_id: "p1", quantity_returned: 5 }), 5);
+assert.throws(() => validateInventoryReturn(data, { pharmacy_id: "a1", product_id: "p1", quantity_returned: 6 }), /Hanya 5 unit/);
+assert.throws(() => validateInventoryReturn(data, { pharmacy_id: "a1", product_id: "p1", quantity_returned: 1.5 }), /bilangan bulat/);
 
-console.log("inventory return regression tests passed");
+const voided = normalizeData({ ...data, deliveryBatches: [{ ...data.deliveryBatches[0], voided_at: "2026-09-15T00:00:00Z" }] });
+assert.deepEqual(stockReportRows(voided), [], "Voided parent and its child lines must have no stock effect");
+
+console.log("inventory return and void behavior tests passed");

@@ -27,16 +27,19 @@ import {
   X,
 } from "lucide-react";
 import { hasSupabaseConfig, supabase } from "./supabase.js";
+import { deleteMasterRecord, saveDelivery, saveInventoryReturn, saveMasterRecord, saveMoneyRecord, saveSale, voidDocument } from "./data.js";
+import { serializeCsv } from "./csv.js";
 import {
   availableStock,
   balanceReportRows,
-  dashboardInsight,
+  dashboardOverview,
   deliveries,
   emptyData,
   financeCashbookRows,
   inventoryMovementRows,
   makeCode,
   normalizeData,
+  paymentResultingBalance,
   pharmacyName,
   productName,
   sales,
@@ -45,23 +48,28 @@ import {
   stockReportRows,
   today,
   totals,
-  validateInventoryReturn,
 } from "./reports.js";
 import "../styles.css";
 import PharmacyDetail from "./PharmacyDetail.jsx";
+import { DashboardTrend, DashboardRanking, dashboardMonthLabel } from "./DashboardCharts.jsx";
 
 const THEME_KEY = "herbal_theme";
+const FormDraftScope = React.createContext("");
 const digitsOnly = (value) => String(value ?? "").replace(/\D/g, "");
-const APP_VERSION = "2026-07-26.3";
+const newRequestId = () => globalThis.crypto?.randomUUID?.() || "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (char) => {
+  const value = Math.random() * 16 | 0;
+  return (char === "x" ? value : (value & 3) | 8).toString(16);
+});
+const APP_VERSION = "2026-10-19.3";
 const money = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
 const numbers = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 });
-const ownerTabs = ["Dashboard", "Products", "Pharmacies", "Inventory", "Movements", "Deliveries", "Sales", "Returns", "Payments", "Expenses", "Finance", "Reports", "Team", "Audit"];
+const ownerTabs = ["Dashboard", "Products", "Pharmacies", "Inventory", "Movements", "Deliveries", "Sales", "Returns", "Payments", "SupplierPayments", "Expenses", "Finance", "Reports", "Team", "Audit"];
 const salespersonTabs = ["Inventory", "Movements", "Deliveries", "Sales", "Returns", "Payments"];
 const navGroups = [
   { label: "Ringkasan", tabs: ["Dashboard"] },
   { label: "Data utama", tabs: ["Products", "Pharmacies"] },
   { label: "Transaksi", tabs: ["Inventory", "Movements", "Deliveries", "Sales", "Returns"] },
-  { label: "Finance", tabs: ["Payments", "Expenses", "Finance", "Reports"] },
+  { label: "Finance", tabs: ["Payments", "SupplierPayments", "Expenses", "Finance", "Reports"] },
   { label: "Administrasi", tabs: ["Team", "Audit"] },
 ];
 const tabIcons = {
@@ -74,25 +82,17 @@ const tabIcons = {
   Sales: CircleDollarSign,
   Returns: Package,
   Payments: WalletCards,
+  SupplierPayments: WalletCards,
   Expenses: ReceiptText,
   Finance: WalletCards,
   Reports: BarChart3,
   Team: Users,
   Audit: ClipboardList,
 };
-const insightLabels = {
-  topProducts: "Produk terlaris (unit)",
-  topNetMargin: "Produk menurut laba setelah kerugian stok (Rp)",
-  lowStock: "Stok tersisa 1–5 unit",
-  topUnpaid: "Apotek menurut sisa tagihan (Rp)",
-  monthlyOmzet: "Pendapatan penjualan bulanan (Rp)",
-  expenseBreakdown: "Pengeluaran menurut kategori (Rp)",
-  bestPharmacy: "Apotek menurut pendapatan penjualan (Rp)",
-  slowMoving: "Stok tanpa penjualan menurut sisa unit",
-};
-const insightOptions = Object.entries(insightLabels).map(([id, name]) => ({ id, name }));
 const movementTypeOptions = [{ id: "all", name: "Semua mutasi" }, ...["Delivery", "Sale", "Return"].map((name) => ({ id: name, name: displayName(name) }))];
 const inventoryReturnReasonOptions = [{ id: "damaged", name: "Rusak" }, { id: "expired", name: "Kedaluwarsa" }];
+const inventoryStatusOptions = [{ id: "all", name: "Semua status" }, { id: "empty", name: "Habis" }, { id: "low", name: "Menipis" }, { id: "available", name: "Tersedia" }];
+const inventorySortOptions = [{ id: "lowest", name: "Jumlah terendah" }, { id: "highest", name: "Jumlah tertinggi" }];
 const expenseCategoryOptions = ["Gasoline", "Hospitality", "Food & Drink"].map((name) => ({ id: name, name: displayName(name) }));
 const teamRoleOptions = [{ id: "salesperson", name: "Staf penjualan" }, { id: "owner", name: "Pemilik" }];
 
@@ -125,7 +125,7 @@ function App() {
   if (!hasSupabaseConfig) return <SetupMissing theme={theme} toggleTheme={toggleTheme} />;
   if (!authReady) return <ShellMessage title="Memuat" text="Memeriksa akun..." theme={theme} toggleTheme={toggleTheme} />;
   if (!session) return <AuthScreen theme={theme} toggleTheme={toggleTheme} />;
-  return <Tracker user={session.user} theme={theme} toggleTheme={toggleTheme} />;
+  return <Tracker key={session.user.id} user={session.user} theme={theme} toggleTheme={toggleTheme} />;
 }
 
 function initialTheme() {
@@ -162,25 +162,35 @@ function Tracker({ user, theme, toggleTheme }) {
   const [message, setMessage] = useState("");
   const [loadError, setLoadError] = useState("");
   const [filters, setFilters] = useState({ month: today().slice(0, 7), pharmacyId: "", productId: "", startDate: "", endDate: "" });
-  const [insight, setInsight] = useState("topNetMargin");
   const [quickPharmacyId, setQuickPharmacyId] = useState("");
   const [quickAction, setQuickAction] = useState({ tab: "", key: 0 });
+  const contextRef = useRef(null);
+  const refreshSerial = useRef(0);
+  const refreshing = useRef(false);
   const ownerVisibleTabs = business?.id ? ownerTabs : ownerTabs.filter((tab) => tab !== "Team");
   const visibleTabs = role ? (role === "salesperson" ? salespersonTabs : ownerVisibleTabs) : [];
   const isOwner = role === "owner";
 
   async function refresh({ quiet = false } = {}) {
+    if (quiet && refreshing.current) return;
+    const serial = ++refreshSerial.current;
+    refreshing.current = true;
     if (!quiet) setLoading(true);
     try {
-      const context = await loadBusinessContext(user);
+      const cachedContext = contextRef.current;
+      const context = cachedContext && Date.now() - cachedContext.loadedAt < 300000 ? cachedContext : { ...await loadBusinessContext(user), loadedAt: Date.now() };
+      contextRef.current = context;
+      const nextData = normalizeData(await loadAll(context.business?.id, context.role));
+      if (serial !== refreshSerial.current) return;
       setBusiness(context.business);
       setRole(context.role);
-      setData(normalizeData(await loadAll(context.business?.id, context.role)));
+      setData(nextData);
       setLoadError("");
     } catch (error) {
       setLoadError(friendlySupabaseError(error));
       toast(setMessage, friendlySupabaseError(error));
     } finally {
+      if (serial === refreshSerial.current) refreshing.current = false;
       if (!quiet) setLoading(false);
     }
   }
@@ -189,6 +199,7 @@ function Tracker({ user, theme, toggleTheme }) {
     setData(emptyData());
     setBusiness(null);
     setRole("");
+    contextRef.current = null;
     refresh();
     const sync = () => refresh({ quiet: true });
     window.addEventListener("focus", sync);
@@ -226,7 +237,7 @@ function Tracker({ user, theme, toggleTheme }) {
   }
 
   return (
-    <div className="app">
+    <FormDraftScope.Provider value={`${user.id}:${business?.id || "personal"}`}><div className="app">
       <a className="skip-link" href="#workspace" onClick={(event) => { event.preventDefault(); document.getElementById("workspace")?.focus(); }}>Langsung ke area kerja</a>
       <AppSidebar user={user} tabs={visibleTabs} activeTab={activeTab} setActiveTab={setActiveTab} />
       <main className="content" id="workspace" tabIndex={-1}>
@@ -234,24 +245,29 @@ function Tracker({ user, theme, toggleTheme }) {
         {loadError && <section className="error-panel" role="alert"><strong>Data belum berhasil diperbarui.</strong><span>{loadError}</span><button className="secondary" onClick={() => refresh()}>Coba lagi</button></section>}
         {loading && !role && <section className="panel" role="status">Memuat area kerja…</section>}
         {role === "salesperson" && <SalespersonWorkflow data={data} userId={user.id} pharmacyId={quickPharmacyId} setPharmacyId={setQuickPharmacyId} openQuick={openQuick} />}
-        {isOwner && <section className="tab-page" hidden={activeTab !== "Dashboard"}><Dashboard data={data} filters={filters} setFilters={setFilters} insight={insight} setInsight={setInsight} openQuick={openQuick} openPharmacy={openPharmacy} /></section>}
-        {isOwner && <section className="tab-page" hidden={activeTab !== "Products"}><Products data={data} run={run} userId={user.id} businessId={business?.id} /></section>}
-        {isOwner && <section className="tab-page" hidden={activeTab !== "Pharmacies"}><Pharmacies data={data} run={run} userId={user.id} businessId={business?.id} openPharmacy={openPharmacy} />{detailPharmacyId && <Dialog title="Detail apotek" open={activeTab === "Pharmacies"} onClose={() => navigate("Pharmacies")}><PharmacyDetail data={data} pharmacyId={detailPharmacyId} openQuick={openQuick} Table={Table} Metric={Metric} /></Dialog>}</section>}
-        <section className="tab-page" hidden={activeTab !== "Inventory"}><Inventory data={data} /></section>
-        <section className="tab-page" hidden={activeTab !== "Movements"}><InventoryMovements data={data} filters={filters} setFilters={setFilters} showCreator={isOwner} /></section>
-        <section className="tab-page" hidden={activeTab !== "Deliveries"}><Deliveries data={data} filters={filters} setFilters={setFilters} run={run} userId={user.id} businessId={business?.id} defaultPharmacyId={quickPharmacyId} quickActionKey={quickAction.tab === "Deliveries" ? quickAction.key : 0} canCreate canManage={isOwner} /></section>
-        <section className="tab-page" hidden={activeTab !== "Sales"}><Sales data={data} filters={filters} setFilters={setFilters} run={run} userId={user.id} businessId={business?.id} defaultPharmacyId={quickPharmacyId} quickActionKey={quickAction.tab === "Sales" ? quickAction.key : 0} canDelete={isOwner} /></section>
-        <section className="tab-page" hidden={activeTab !== "Returns"}><InventoryReturns data={data} filters={filters} setFilters={setFilters} run={run} userId={user.id} businessId={business?.id} defaultPharmacyId={quickPharmacyId} quickActionKey={quickAction.tab === "Returns" ? quickAction.key : 0} canDelete={isOwner} /></section>
-        <section className="tab-page" hidden={activeTab !== "Payments"}><Payments data={data} filters={filters} setFilters={setFilters} run={run} userId={user.id} businessId={business?.id} defaultPharmacyId={quickPharmacyId} quickActionKey={quickAction.tab === "Payments" ? quickAction.key : 0} canDelete={isOwner} /></section>
-        {isOwner && <section className="tab-page" hidden={activeTab !== "Expenses"}><Expenses data={data} filters={filters} setFilters={setFilters} run={run} userId={user.id} businessId={business?.id} /></section>}
-        {isOwner && <section className="tab-page" hidden={activeTab !== "Finance"}><Finance data={data} filters={filters} setFilters={setFilters} /></section>}
-        {isOwner && <section className="tab-page" hidden={activeTab !== "Reports"}><Reports data={data} filters={filters} setFilters={setFilters} /></section>}
-        {isOwner && <section className="tab-page" hidden={activeTab !== "Team"}><Team data={data} run={run} userId={user.id} userEmail={user.email} businessId={business?.id} /></section>}
-        {isOwner && <section className="tab-page" hidden={activeTab !== "Audit"}><Audit data={data} /></section>}
+        {isOwner && <TabPage active={activeTab === "Dashboard"}><Dashboard data={data} filters={filters} setFilters={setFilters} loading={loading} loadError={loadError} openQuick={openQuick} openPharmacy={openPharmacy} /></TabPage>}
+        {isOwner && <TabPage active={activeTab === "Products"}><Products data={data} run={run} userId={user.id} businessId={business?.id} /></TabPage>}
+        {isOwner && <TabPage active={activeTab === "Pharmacies"}><Pharmacies data={data} run={run} userId={user.id} businessId={business?.id} openPharmacy={openPharmacy} />{detailPharmacyId && <Dialog title="Detail apotek" open={activeTab === "Pharmacies"} onClose={() => navigate("Pharmacies")}><PharmacyDetail data={data} pharmacyId={detailPharmacyId} openQuick={openQuick} Table={Table} Metric={Metric} /></Dialog>}</TabPage>}
+        <TabPage active={activeTab === "Inventory"}><Inventory data={data} /></TabPage>
+        <TabPage active={activeTab === "Movements"}><InventoryMovements data={data} filters={filters} setFilters={setFilters} showCreator={isOwner} /></TabPage>
+        <TabPage active={activeTab === "Deliveries"}><Deliveries data={data} filters={filters} setFilters={setFilters} run={run} userId={user.id} businessId={business?.id} defaultPharmacyId={quickPharmacyId} quickActionKey={quickAction.tab === "Deliveries" ? quickAction.key : 0} canCreate canManage={isOwner} /></TabPage>
+        <TabPage active={activeTab === "Sales"}><Sales data={data} filters={filters} setFilters={setFilters} run={run} userId={user.id} businessId={business?.id} defaultPharmacyId={quickPharmacyId} quickActionKey={quickAction.tab === "Sales" ? quickAction.key : 0} canDelete={isOwner} /></TabPage>
+        <TabPage active={activeTab === "Returns"}><InventoryReturns data={data} filters={filters} setFilters={setFilters} run={run} userId={user.id} businessId={business?.id} defaultPharmacyId={quickPharmacyId} quickActionKey={quickAction.tab === "Returns" ? quickAction.key : 0} canDelete={isOwner} /></TabPage>
+        <TabPage active={activeTab === "Payments"}><Payments data={data} filters={filters} setFilters={setFilters} run={run} userId={user.id} businessId={business?.id} defaultPharmacyId={quickPharmacyId} quickActionKey={quickAction.tab === "Payments" ? quickAction.key : 0} canDelete={isOwner} /></TabPage>
+        {isOwner && <TabPage active={activeTab === "SupplierPayments"}><SupplierPayments data={data} filters={filters} setFilters={setFilters} run={run} businessId={business?.id} /></TabPage>}
+        {isOwner && <TabPage active={activeTab === "Expenses"}><Expenses data={data} filters={filters} setFilters={setFilters} run={run} userId={user.id} businessId={business?.id} /></TabPage>}
+        {isOwner && <TabPage active={activeTab === "Finance"}><Finance data={data} filters={filters} setFilters={setFilters} /></TabPage>}
+        {isOwner && <TabPage active={activeTab === "Reports"}><Reports data={data} filters={filters} setFilters={setFilters} /></TabPage>}
+        {isOwner && <TabPage active={activeTab === "Team"}><Team data={data} run={run} userId={user.id} userEmail={user.email} businessId={business?.id} /></TabPage>}
+        {isOwner && <TabPage active={activeTab === "Audit"}><Audit data={data} /></TabPage>}
       </main>
-    </div>
+    </div></FormDraftScope.Provider>
   );
 }
+
+const TabPage = React.memo(function TabPage({ active, children }) {
+  return <section className="tab-page" hidden={!active}>{children}</section>;
+}, (previous, next) => !previous.active && !next.active);
 
 function AppSidebar({ user, tabs, activeTab, setActiveTab }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -332,89 +348,90 @@ function MetricNotes({ filters, ledger = false }) {
   return <><p className="muted">{period}</p><details className="metric-notes"><summary>Cara menghitung angka ini</summary><ul className="metric-notes-list">{items.map((item) => <li key={item}>{item}</li>)}</ul></details></>;
 }
 
-function Dashboard({ data, filters, setFilters, insight, setInsight, openQuick, openPharmacy }) {
-  const t = totals(data, filters);
-  const rows = dashboardInsight(data, filters, insight);
-  const max = Math.max(1, ...rows.map((row) => Math.abs(row.value)));
+function Dashboard({ data, filters, setFilters, openQuick, openPharmacy, loading = false, loadError = "" }) {
+  const overview = useMemo(() => loading || loadError ? null : dashboardOverview(data, filters), [data, filters.month, filters.pharmacyId, loading, loadError]);
+  if (!overview) return <section className="panel dashboard-unavailable" role="status">{loading ? "Memuat ringkasan dan grafik…" : "Ringkasan belum tersedia. Perbarui data untuk melihat angka."}</section>;
+  const { summary: t, rankings, months, month, pharmacyId } = overview;
+  const currentMonth = today().slice(0, 7);
+  const scopedFilters = { ...filters, month, startDate: "", endDate: "" };
+  const moneyValue = (value) => value == null ? "Belum dialokasikan" : money.format(value);
+  const margin = t.margin == null ? "—" : new Intl.NumberFormat("id-ID", { style: "percent", maximumFractionDigits: 1 }).format(t.margin);
+  const periodKey = month + ":" + pharmacyId;
+  const netLabel = pharmacyId ? "Laba setelah kerugian stok (Rp)" : "Keuntungan setelah biaya (Rp)";
   const metricGroups = [
-    {
-      className: "metric-sales-collection", label: "Penjualan & pembayaran", primaryLabel: "Pendapatan penjualan (Rp)", value: money.format(t.omzet), icon: CircleDollarSign, tone: "green",
-      details: [
-        { label: "Pembayaran diterima (Rp)", value: money.format(t.paid), tone: "green" },
-        { label: balanceLabel(filters), value: money.format(t.unpaid), tone: "amber" },
-      ],
-    },
-    {
-      className: "metric-profit", label: "Laba", primaryLabel: "Laba setelah kerugian & pengeluaran (Rp)", value: money.format(t.profit), icon: BarChart3, tone: Number(t.profit) < 0 ? "red" : "green",
-      details: [
-        { label: "Laba penjualan (Rp)", value: money.format(t.gross_profit), tone: "green" },
-        { label: "Pengeluaran", value: money.format(t.expenses), tone: "red" },
-        { label: "Pembayaran dikurangi HPP & pengeluaran (Rp)", value: money.format(t.cash_earned), tone: "green" },
-      ],
-    },
-    {
-      label: "Stok", primaryLabel: "Sisa stok (unit)", value: t.remaining, icon: Package,
-      details: [
-        { label: filters.month ? "Dikirim bulan ini (unit)" : "Dikirim (unit)", value: t.sent },
-        { label: filters.month ? "Terjual bulan ini (unit)" : "Terjual (unit)", value: t.sold, tone: "green" },
-        { label: filters.month ? "Diretur bulan ini (unit)" : "Diretur (unit)", value: t.returned, tone: "red" },
-      ],
-    },
-    {
-      label: "Nilai stok (harga beli)", primaryLabel: "Nilai stok sebelum penjualan & retur (Rp)", value: money.format(t.modal), icon: WalletCards,
-      details: [
-        { label: "Nilai stok dikirim (harga beli, Rp)", value: money.format(t.modal_delivered) },
-        { label: "Harga pokok penjualan (Rp)", value: money.format(t.modal_sold) },
-      ],
-    },
-    {
-      label: "Kerugian stok", primaryLabel: "Kerugian stok rusak/kedaluwarsa (Rp)", value: money.format(t.stock_loss), icon: ReceiptText, tone: "red",
-      details: [
-        { label: "Dihitung dari harga beli", value: money.format(t.stock_loss), tone: "red" },
-      ],
-    },
+    { className: "metric-sales-collection", label: "Penjualan", primaryLabel: "Pendapatan penjualan (Rp)", value: money.format(t.omzet), icon: CircleDollarSign, tone: "green",
+      details: [{ label: "Terjual (unit)", value: numbers.format(t.sold) }] },
+    { className: "metric-profit", label: "Keuntungan", primaryLabel: netLabel, value: money.format(t.profit), icon: BarChart3, tone: t.profit < 0 ? "red" : "green",
+      details: [{ label: "Laba penjualan (Rp)", value: money.format(t.gross_profit) }, { label: pharmacyId ? "Margin sebelum biaya bersama" : "Margin keuntungan", value: margin }] },
+    { label: "Pembayaran", primaryLabel: "Pembayaran diterima (Rp)", value: money.format(t.paid), icon: WalletCards,
+      details: [{ label: "Pembayaran pemasok (Rp)", value: moneyValue(t.supplier_payments) }, { label: "Arus kas tercatat (Rp)", value: moneyValue(t.net_cash) }] },
+    { label: "Tagihan", primaryLabel: "Tagihan belum dibayar (Rp)", value: money.format(t.outstanding), icon: ReceiptText, tone: t.outstanding > 0 ? "amber" : "neutral",
+      details: [{ label: "Kredit / kelebihan pembayaran (Rp)", value: money.format(t.credits) }, { label: "Saldo tagihan bersih (Rp)", value: money.format(t.unpaid) }] },
+    { label: "Biaya", primaryLabel: "Pengeluaran usaha (Rp)", value: moneyValue(t.expenses), icon: CircleDollarSign,
+      details: [{ label: "Harga pokok penjualan (Rp)", value: money.format(t.modal_sold) }, { label: "Kerugian stok (Rp)", value: money.format(t.stock_loss), tone: t.stock_loss ? "red" : "neutral" }] },
+    { label: "Stok", primaryLabel: "Sisa stok (unit)", value: t.remaining, icon: Package,
+      details: [{ label: "Nilai sisa stok (harga beli, Rp)", value: money.format(t.modal_remaining) }, { label: "Dikirim / diretur (unit)", value: numbers.format(t.sent) + " / " + numbers.format(t.returned) }] },
   ];
-  return (
-    <>
-      <section className="dashboard-hero">
-        <div className="dashboard-copy">
-          <span className="eyebrow">Kinerja usaha</span>
-          <h3>Ringkasan {filters.month || "seluruh periode"}</h3>
+  const cashSeries = [{ key: "paid", label: "Pembayaran diterima" }, ...(!pharmacyId ? [{ key: "cash_out", label: "Pemasok + pengeluaran" }] : [])];
+  const charts = [
+    { id: "sales", title: "Pendapatan penjualan bulanan (Rp)", description: "Penjualan yang tercatat pada tanggal laporan, bukan jumlah pembayaran.",
+      rows: months, series: [{ key: "omzet", label: "Pendapatan penjualan" }], unit: "Rp", format: moneyValue, extra: { key: "sold", label: "Terjual (unit)", format: numbers.format },
+      headers: ["Bulan", "Terjual (unit)", "Pendapatan penjualan (Rp)"], render: (row) => [dashboardMonthLabel(row.month), row.sold, money.format(row.omzet)] },
+    { id: "profit", title: "Keuntungan penjualan bulanan (Rp)", description: pharmacyId ? "Keuntungan = penjualan − HPP − kerugian stok. Pengeluaran usaha bersama belum dialokasikan ke apotek." : "Keuntungan = penjualan − HPP − kerugian stok − pengeluaran usaha tercatat.",
+      rows: months, series: [{ key: "gross_profit", label: "Laba penjualan" }, { key: "profit", label: pharmacyId ? "Laba setelah kerugian stok" : "Keuntungan setelah biaya" }], line: true, unit: "Rp", format: moneyValue,
+      details: "Rincian keuntungan per bulan", headers: ["Bulan", "Pendapatan penjualan (Rp)", "HPP (Rp)", "Kerugian stok (Rp)", "Pengeluaran (Rp)", "Keuntungan (Rp)"],
+      render: (row) => [dashboardMonthLabel(row.month), money.format(row.omzet), money.format(row.modal_sold), money.format(row.stock_loss), moneyValue(row.expenses), money.format(row.profit)] },
+    { id: "cash", title: "Arus kas bulanan (Rp)", description: pharmacyId ? "Pembayaran pelanggan apotek ini. Pembayaran pemasok dan pengeluaran bersama belum dialokasikan." : "Kas masuk dari pelanggan dibandingkan kas keluar kepada pemasok dan pengeluaran. Bukan saldo rekening atau laba.",
+      rows: months, series: cashSeries, unit: "Rp", format: moneyValue,
+      headers: ["Bulan", "Pembayaran diterima (Rp)", "Pembayaran pemasok (Rp)", "Pengeluaran (Rp)", "Kas keluar (Rp)", "Arus kas bersih (Rp)"],
+      render: (row) => [dashboardMonthLabel(row.month), money.format(row.paid), moneyValue(row.supplier_payments), moneyValue(row.expenses), moneyValue(row.cash_out), moneyValue(row.net_cash)] },
+    { id: "stock", title: "Pergerakan stok bulanan (unit)", description: "Jumlah dikirim, terjual, dan diretur per bulan. Sisa stok pada kartu adalah saldo akhir bulan pilihan.",
+      rows: months, series: [{ key: "sent", label: "Dikirim" }, { key: "sold", label: "Terjual" }, { key: "returned", label: "Diretur" }], unit: "unit", format: numbers.format,
+      headers: ["Bulan", "Dikirim (unit)", "Terjual (unit)", "Diretur (unit)", "Sisa stok (unit)"],
+      render: (row) => [dashboardMonthLabel(row.month), row.sent, row.sold, row.returned, row.remaining] },
+    { id: "products", title: "Produk terlaris (unit)", rows: rankings.products, format: numbers.format, headers: ["Produk", "Terjual (unit)"] },
+    { id: "product-profit", title: "Laba produk setelah kerugian stok (Rp)", description: "Pendapatan penjualan dikurangi HPP dan kerugian stok rusak/kedaluwarsa. Belum dikurangi pengeluaran usaha bersama.", rows: rankings.productProfit, format: moneyValue, headers: ["Produk", "Laba setelah kerugian stok (Rp)"] },
+    { id: "pharmacies", title: "Apotek menurut penjualan (Rp)", rows: rankings.pharmacies, format: moneyValue, onSelect: openPharmacy, headers: ["Apotek", "Pendapatan penjualan (Rp)"] },
+    { id: "outstanding", title: "Tagihan belum dibayar per apotek (Rp)", description: "Tagihan positif hingga akhir bulan pilihan. Kredit apotek lain tidak mengurangi tagihan ini.", rows: rankings.outstanding, format: moneyValue, onSelect: openPharmacy, headers: ["Apotek", "Tagihan belum dibayar (Rp)"] },
+    { id: "expenses", title: "Pengeluaran menurut kategori (Rp)", description: pharmacyId ? "Pengeluaran usaha bersama belum dialokasikan ke apotek. Pilih Semua apotek untuk melihat rincian usaha." : "Pengeluaran usaha yang tercatat pada bulan pilihan.",
+      rows: rankings.expenses?.map((row) => ({ ...row, label: displayName(row.label) })) ?? null, format: moneyValue, headers: ["Kategori", "Pengeluaran (Rp)"] },
+  ];
+  const queues = [{ label: "Stok menipis · 1–5 unit", rows: overview.lowStock }, { label: "Stok tanpa penjualan bulan ini", rows: overview.unsoldStock }];
+  return <>
+    <section className="dashboard-hero">
+      <div className="dashboard-copy"><span className="eyebrow">Kinerja usaha</span><h3>Ringkasan {dashboardMonthLabel(month)}</h3>{month === currentMonth && <span className="period-badge">Bulan berjalan</span>}</div>
+      <div className="dashboard-filters"><MonthFilter filters={scopedFilters} setFilters={(next) => setFilters({ ...next, month: next.month || currentMonth })} /><Lookup label="Apotek" showLabel={false} className="compact-lookup" value={pharmacyId} set={(id) => setFilters({ ...scopedFilters, pharmacyId: id })} options={data.pharmacies} placeholder="Semua apotek" /></div>
+    </section>
+    <div className="workspace-actions" aria-label="Catat transaksi">
+      <button onClick={() => openQuick("Sales")}><Plus />Catat penjualan</button>
+      <button className="secondary" onClick={() => openQuick("Deliveries")}><Truck />Pengiriman</button>
+      <button className="secondary" onClick={() => openQuick("Payments")}><WalletCards />Pembayaran</button>
+      <button className="secondary" onClick={() => openQuick("Returns")}><Package />Retur</button>
+    </div>
+    <p className="muted dashboard-period-note">Aktivitas pada {dashboardMonthLabel(month)}; stok dan tagihan sampai akhir bulan pilihan. Grafik tren menampilkan enam bulan yang berakhir pada bulan tersebut.{month === currentMonth ? " Bulan berjalan belum satu bulan penuh." : ""}</p>
+    {pharmacyId && <p className="dashboard-scope-note" role="note">Pengeluaran dan pembayaran pemasok merupakan biaya bersama yang belum dialokasikan. Laba apotek belum dikurangi biaya bersama.</p>}
+    <section className="dashboard-summary" aria-label="Ringkasan kinerja bulan pilihan">{metricGroups.map((card) => <Metric key={card.label} {...card} compact />)}</section>
+    <p className="muted dashboard-expand-hint">Klik judul grafik atau Rincian untuk membuka detail.</p>
+    <section className="dashboard-chart-grid" aria-label="Grafik kinerja usaha">
+      {charts.map((chart) => <details className="panel dashboard-chart" key={chart.id} aria-labelledby={`dashboard-${chart.id}-title`}>
+        <summary className="dashboard-chart-summary"><h3 id={`dashboard-${chart.id}-title`}>{chart.title}</h3><span className="chart-period">{chart.series ? "6 bulan" : dashboardMonthLabel(month, true)}</span></summary>
+        <div className="dashboard-chart-body">
+        {chart.description && <p className="muted chart-description">{chart.description}</p>}
+        {chart.rows == null ? <p className="empty-state">Belum dialokasikan ke apotek.</p> : chart.series
+          ? <DashboardTrend title={chart.title} rows={chart.rows} series={chart.series} format={chart.format} unit={chart.unit} line={chart.line} extra={chart.extra} currentMonth={currentMonth} />
+          : <DashboardRanking rows={chart.rows} format={chart.format} onSelect={chart.onSelect} resetKey={periodKey} />}
+        {chart.rows && <details className="chart-records"><summary>{chart.details || "Rincian angka"}</summary><Table paginate={false} headers={chart.headers} rows={chart.rows} render={chart.render || ((row) => [chart.onSelect ? <button type="button" className="text-link" onClick={() => chart.onSelect(row.id)}>{row.label}</button> : row.label, chart.format(row.value)])} /></details>}
         </div>
-        <MonthFilter filters={filters} setFilters={setFilters} />
-      </section>
-      <div className="workspace-actions" aria-label="Catat transaksi">
-        <button onClick={() => openQuick("Sales")}><Plus />Catat penjualan</button>
-        <button className="secondary" onClick={() => openQuick("Deliveries")}><Truck />Pengiriman</button>
-        <button className="secondary" onClick={() => openQuick("Payments")}><WalletCards />Pembayaran</button>
-        <button className="secondary" onClick={() => openQuick("Returns")}><Package />Retur</button>
-      </div>
-      <MetricNotes filters={filters} />
-      <section className="dashboard-layout">
-        {metricGroups.map((card) => <Metric key={card.label} className={card.className} {...card} />)}
-        <section className="panel insight-panel">
-          <div className="section-head">
-            <div>
-              <span className="eyebrow">Analisis</span>
-              <h3>{insightLabels[insight]}</h3>
-            </div>
-            <Lookup label="Analisis ringkasan" showLabel={false} className="compact-lookup" value={insight} set={setInsight} options={insightOptions} />
-          </div>
-          <p className="muted">{insight === "monthlyOmzet" ? "Enam bulan terakhir yang memiliki penjualan; tidak mengikuti pilihan periode." : insight === "topProducts" && filters.month ? `Penjualan produk pada ${filters.month}.` : ["bestPharmacy", "expenseBreakdown", "topUnpaid"].includes(insight) && filters.month ? `Seluruh catatan sampai ${filters.month}.` : `Periode: ${reportPeriod(filters)}. Stok merupakan saldo akhir periode; jika memakai rentang tanggal, hanya mutasi dalam rentang tersebut yang dihitung.`}</p>
-          {insight === "topNetMargin" && <p className="muted">Pendapatan penjualan dikurangi harga pokok penjualan dan kerugian stok rusak/kedaluwarsa. Belum dikurangi pengeluaran usaha bersama.</p>}
-          <div className="bars">
-            {rows.length ? rows.map((row) => (
-              <div className="bar-row" key={row.label}>
-                <span>{insight === "expenseBreakdown" ? displayName(row.label) : row.label}</span>
-                <div className="bar-track"><div style={{ width: `${(Math.abs(row.value) / max) * 100}%`, background: row.value < 0 ? "var(--brand)" : undefined }} /></div>
-                <strong>{insight.includes("Unpaid") || ["topNetMargin", "topUnpaid", "monthlyOmzet", "expenseBreakdown", "bestPharmacy"].includes(insight) ? money.format(row.value) : numbers.format(row.value)}</strong>
-              </div>
-            )) : <p className="empty-state">Tidak ada transaksi pada periode ini. Pilih bulan lain atau catat transaksi.</p>}
-          </div>
-        </section>
-      </section>
-    </>
-  );
+      </details>)}
+    </section>
+    <details className="panel attention-panel dashboard-stock-queues" aria-labelledby="attention-title">
+      <summary className="dashboard-chart-summary"><div><h3 id="attention-title">Tindak lanjut stok</h3><small className="muted">Stok menipis: {numbers.format(overview.lowStock.length)} · Tanpa penjualan: {numbers.format(overview.unsoldStock.length)}</small></div></summary>
+      <div className="attention-grid">{queues.map((queue) => <section className="attention-group" key={queue.label}>
+        <h4>{queue.label}<span>{numbers.format(queue.rows.length)}</span></h4>
+        {queue.rows.length ? <><ul>{queue.rows.slice(0, 5).map((row) => <li key={row.pharmacy_id + ":" + row.product_id}><button type="button" onClick={() => openPharmacy(row.pharmacy_id)}><span><strong>{row.product}</strong><small>{row.pharmacy}</small></span><b>{numbers.format(row.remaining)} unit</b></button></li>)}</ul>{queue.rows.length > 5 && <p>Menampilkan 5 dari {numbers.format(queue.rows.length)} posisi stok. Buka apotek untuk melihat rinciannya.</p>}</> : <p>Tidak ada catatan yang sesuai.</p>}
+      </section>)}</div>
+    </details>
+  </>;
 }
 
 function SalespersonWorkflow({ data, userId, pharmacyId, setPharmacyId, openQuick }) {
@@ -452,7 +469,6 @@ function Products({ data, run, userId, businessId }) {
   const rows = data.products.filter((row) => includes(row, query)).sort(byCode);
   function closeForm() {
     setFormOpen(false);
-    setEdit(null);
   }
   function openForm(row = null) {
     setEdit(row);
@@ -470,30 +486,28 @@ function Products({ data, run, userId, businessId }) {
       query={query}
       setQuery={setQuery}
       searchOptions={data.products.flatMap((row) => [row.name, row.supplier_name, row.code])}
-      form={<ProductForm data={data} edit={edit} clear={closeForm} onSave={(item) => run(() => saveProduct(item, userId, businessId), "Produk tersimpan.")} />}
+      form={<ProductForm data={data} edit={edit} clear={closeForm} onSave={(item) => run(() => saveMasterRecord("product", item, businessId), "Produk tersimpan.")} />}
       table={<Table headers={["Kode", "Produk", "Pemasok", "Harga beli (Rp/unit)", "Harga jual (Rp/unit)", "Catatan", "Tindakan"]} rows={rows} render={(row) => [
         row.code, row.name, row.supplier_name, money.format(row.purchase_price), money.format(row.selling_price), row.notes,
-        <RowActions name={row.name || row.code || saleCode(data, row) || "catatan"} onEdit={() => openForm(row)} onDelete={() => run(() => removeProduct(row, businessId, userId), "Produk dihapus.")} />,
+        <RowActions name={row.name || row.code || "catatan"} onEdit={() => openForm(row)} onDelete={() => removeMaster("product", row, run)} />,
       ]} />}
     />
   );
 }
 
 function ProductForm({ data, edit, clear, onSave }) {
-  const [form, setForm] = useState(blankProduct(data));
-  const [saving, submit] = useSubmitLock();
-  useEffect(() => setForm(edit || blankProduct(data)), [edit, data.products.length]);
+  const [form, setForm, resetForm] = useFormDraft("product", () => edit ? { ...edit, request_id: newRequestId() } : blankProduct(data), edit?.id);
   function cancel() {
-    setForm(blankProduct(data));
+    resetForm();
     clear?.();
   }
-  return <FormGrid onSubmit={() => submit(() => onSave(form), cancel)}>
+  return <FormGrid onSubmit={async () => { const result = await onSave(form); if (result?.ok) cancel(); return result; }}>
     <Field label="Nama produk" value={form.name} set={(name) => setForm({ ...form, name })} required />
     <Field label="Pemasok" value={form.supplier_name} set={(supplier_name) => setForm({ ...form, supplier_name })} />
     <Field label="Harga beli (Rp/unit)" type="number" value={form.purchase_price} set={(purchase_price) => setForm({ ...form, purchase_price })} required />
     <Field label="Harga jual (Rp/unit)" type="number" value={form.selling_price} set={(selling_price) => setForm({ ...form, selling_price })} required />
     <Field label="Catatan" value={form.notes} set={(notes) => setForm({ ...form, notes })} wide textarea />
-    <Actions editing={Boolean(edit)} clear={cancel} disabled={saving} />
+    <Actions editing={Boolean(edit)} clear={cancel} />
   </FormGrid>;
 }
 
@@ -507,7 +521,6 @@ function Pharmacies({ data, run, userId, businessId, openPharmacy }) {
   stockReportRows(data, {}, false).forEach((row) => stock.set(row.pharmacy_id, (stock.get(row.pharmacy_id) || 0) + row.remaining));
   function closeForm() {
     setFormOpen(false);
-    setEdit(null);
   }
   function openForm(row = null) {
     setEdit(row);
@@ -525,56 +538,58 @@ function Pharmacies({ data, run, userId, businessId, openPharmacy }) {
       query={query}
       setQuery={setQuery}
       searchOptions={data.pharmacies.flatMap((row) => [row.name, row.contact_person, row.phone_number, row.code])}
-      form={<PharmacyForm data={data} edit={edit} clear={closeForm} onSave={(item) => run(() => savePharmacy(item, userId, businessId), "Apotek tersimpan.")} />}
+      form={<PharmacyForm data={data} edit={edit} clear={closeForm} onSave={(item) => run(() => saveMasterRecord("pharmacy", item, businessId), "Apotek tersimpan.")} />}
       table={<><p className="muted">Seluruh transaksi tercatat. Sisa tagihan positif berarti belum dibayar; negatif berarti kelebihan pembayaran.</p><Table headers={["Kode", "Apotek", "Sisa stok (unit)", "Sisa tagihan (Rp)", "Tindakan"]} rows={rows} render={(row) => [
         row.code, <button className="text-link" onClick={() => openPharmacy(row.id)}>{row.name}</button>, stock.get(row.id) || 0, money.format(balances.get(row.id)?.balance || 0),
-        <RowActions name={row.name} onEdit={() => openForm(row)} onDelete={() => run(() => removePharmacy(row, businessId, userId), "Apotek dihapus.")} />,
+        <RowActions name={row.name} onEdit={() => openForm(row)} onDelete={() => removeMaster("pharmacy", row, run)} />,
       ]} /></>}
     />
   );
 }
 
 function PharmacyForm({ data, edit, clear, onSave }) {
-  const [form, setForm] = useState(blankPharmacy(data));
-  const [saving, submit] = useSubmitLock();
-  useEffect(() => setForm(edit || blankPharmacy(data)), [edit, data.pharmacies.length]);
+  const [form, setForm, resetForm] = useFormDraft("pharmacy", () => edit ? { ...edit, request_id: newRequestId() } : blankPharmacy(data), edit?.id);
   function cancel() {
-    setForm(blankPharmacy(data));
+    resetForm();
     clear?.();
   }
-  return <FormGrid onSubmit={() => submit(() => onSave(form), cancel)}>
+  return <FormGrid onSubmit={async () => { const result = await onSave(form); if (result?.ok) cancel(); return result; }}>
     <Field label="Nama apotek" value={form.name} set={(name) => setForm({ ...form, name })} required />
     <Field label="Nama kontak" value={form.contact_person} set={(contact_person) => setForm({ ...form, contact_person })} />
     <Field label="Nomor telepon" value={form.phone_number} set={(phone_number) => setForm({ ...form, phone_number })} />
     <Field label="Alamat" value={form.address} set={(address) => setForm({ ...form, address })} wide textarea />
     <Field label="Catatan" value={form.notes} set={(notes) => setForm({ ...form, notes })} wide textarea />
-    <Actions editing={Boolean(edit)} clear={cancel} disabled={saving} />
+    <Actions editing={Boolean(edit)} clear={cancel} />
   </FormGrid>;
 }
 
 function Inventory({ data }) {
   const [query, setQuery] = useState("");
+  const [pharmacyId, setPharmacyId] = useState("");
+  const [status, setStatus] = useState("all");
+  const [sort, setSort] = useState("lowest");
   const search = lookupText(query);
-  const stockRows = stockReportRows(data, {}, false);
-  const stockByProductPharmacy = new Map(stockRows.map((row) => [`${row.product_id}|${row.pharmacy_id}`, row.remaining]));
-  const productRows = data.products
-    .filter((product) => !search || lookupText(product.name).includes(search))
-    .sort(byName)
-    .flatMap((product) => data.pharmacies.slice().sort(byCode).map((pharmacy) => ({
-      id: `${product.id}-${pharmacy.id}`,
-      product: product.name,
-      pharmacy: pharmacy.name,
-      remaining: stockByProductPharmacy.get(`${product.id}|${pharmacy.id}`) || 0,
-    })));
-  const rows = search ? productRows.filter((row) => row.remaining > 0).sort((a, b) => b.remaining - a.remaining) : stockRows.filter((row) => row.remaining > 0);
+  const stockStatus = (quantity) => quantity === 0 ? "empty" : quantity <= 5 ? "low" : "available";
+  const statusLabel = (quantity) => inventoryStatusOptions.find((item) => item.id === stockStatus(quantity))?.name;
+  const rows = stockReportRows(data, {}, false)
+    .filter((row) => row.remaining >= 0)
+    .filter((row) => !search || lookupText(row.product).includes(search))
+    .filter((row) => !pharmacyId || row.pharmacy_id === pharmacyId)
+    .filter((row) => status === "all" || stockStatus(row.remaining) === status)
+    .sort((a, b) => (sort === "highest" ? b.remaining - a.remaining : a.remaining - b.remaining) || byText(a.product, b.product));
   const totalInventory = rows.reduce((total, row) => total + row.remaining, 0);
   return <>
-    <section className="inventory-controls">
-      <section className="filters"><Field label="Cari produk" type="search" value={query} set={setQuery} options={data.products.map((row) => row.name)} /></section>
-      <p className="muted">Seluruh transaksi tercatat; hanya menampilkan sisa stok positif.</p>
-      <Metric label={search ? "Sisa stok hasil pencarian (unit)" : "Sisa stok (unit)"} value={totalInventory} />
+    <section className="inventory-controls panel">
+      <div className="filters">
+        <Field label="Cari produk" type="search" value={query} set={setQuery} options={data.products.map((row) => row.name)} />
+        <Lookup label="Apotek" value={pharmacyId} set={setPharmacyId} options={data.pharmacies} placeholder="Semua apotek" />
+        <Lookup label="Status stok" value={status} set={setStatus} options={inventoryStatusOptions} />
+        <Lookup label="Urutkan jumlah" value={sort} set={setSort} options={inventorySortOptions} />
+      </div>
+      <div className="inventory-summary"><span><strong>{numbers.format(rows.length)}</strong> posisi tercatat</span><span><strong>{numbers.format(totalInventory)}</strong> total unit dalam hasil filter</span></div>
+      <p className="muted">Habis = 0; menipis = 1–5; tersedia = lebih dari 5 unit. Hanya kombinasi produk-apotek dengan saldo tidak negatif dan riwayat transaksi yang ditampilkan.</p>
     </section>
-    <Table className="inventory-table" paginate={false} headers={["Produk", "Apotek", "Sisa stok (unit)"]} rows={rows} render={(row) => [row.product, row.pharmacy, row.remaining]} />
+    <Table className="inventory-table" resetKey={`${query}|${pharmacyId}|${status}|${sort}`} headers={["Produk", "Apotek", "Status", "Sisa stok (unit)"]} rows={rows} render={(row) => [row.product, row.pharmacy, <span className={`stock-status ${stockStatus(row.remaining)}`}>{statusLabel(row.remaining)}</span>, row.remaining]} />
   </>;
 }
 
@@ -616,7 +631,6 @@ function Deliveries({ data, filters, setFilters, run, userId, businessId, defaul
   const headers = canManage ? ["Kode", "Tanggal", "Apotek", "Produk dikirim", "Dicatat oleh", "Catatan", "Tindakan"] : ["Kode", "Tanggal", "Apotek", "Produk dikirim", "Catatan"];
   function closeForm() {
     setFormOpen(false);
-    setEdit(null);
   }
   function openForm(row = null) {
     setEdit(row);
@@ -633,7 +647,7 @@ function Deliveries({ data, filters, setFilters, run, userId, businessId, defaul
       formOpen={formOpen}
       onAdd={canCreate ? () => openForm() : undefined}
       closeForm={closeForm}
-      form={canCreate ? <DeliveryForm data={data} edit={edit} defaultPharmacyId={defaultPharmacyId} clear={closeForm} onSave={(item) => run(() => saveDelivery(item, userId, businessId, data.products), "Pengiriman tersimpan.")} /> : null}
+      form={canCreate ? <DeliveryForm data={data} edit={edit} defaultPharmacyId={defaultPharmacyId} clear={closeForm} onSave={(item) => run(() => saveDelivery(item, businessId), "Pengiriman tersimpan.")} /> : null}
       filter={<><MonthFilter filters={filters} setFilters={setFilters} /><Lookup label="Filter pengiriman per apotek" value={filter} set={setFilter} options={data.pharmacies} placeholder="Semua apotek" /></>}
       table={<Table className="delivery-table" headers={headers} rows={rows} render={(row) => {
         const cells = [
@@ -644,7 +658,7 @@ function Deliveries({ data, filters, setFilters, run, userId, businessId, defaul
         ];
         if (canManage) cells.push(creatorName(data, row.owner_id));
         cells.push(row.notes);
-        if (canManage) cells.push(<RowActions name={row.name || row.code || saleCode(data, row) || "catatan"} onEdit={() => openForm(row)} onDelete={() => run(() => removeDelivery(row, userId), "Pengiriman dihapus.")} />);
+        if (canManage) cells.push(<RowActions name={row.code || "pengiriman"} deleteLabel="Batalkan" onEdit={() => openForm(row)} onDelete={() => voidRecord("delivery", row, run)} />);
         return cells;
       }} />}
     />
@@ -652,21 +666,17 @@ function Deliveries({ data, filters, setFilters, run, userId, businessId, defaul
 }
 
 function DeliveryForm({ data, edit, defaultPharmacyId = "", clear, onSave }) {
-  const [form, setForm] = useState(blankDelivery(data, defaultPharmacyId));
-  const [saving, submit] = useSubmitLock();
-  useEffect(() => {
-    if (edit) setForm(deliveryForEdit(data, edit));
-  }, [edit?.id]);
+  const [form, setForm, resetForm] = useFormDraft("delivery", () => edit ? deliveryForEdit(data, edit) : blankDelivery(data, defaultPharmacyId), edit?.id);
   function cancel() {
-    setForm(blankDelivery(data, defaultPharmacyId));
+    resetForm();
     clear?.();
   }
-  return <FormGrid onSubmit={() => submit(() => onSave(form), cancel)}>
+  return <FormGrid onSubmit={async () => { const result = await onSave(form); if (result?.ok) cancel(); return result; }}>
     <Field label="Tanggal" type="date" value={form.date} set={(date) => setForm({ ...form, date })} required />
-    <Lookup label="Apotek" value={form.pharmacy_id} set={(pharmacy_id) => setForm({ ...form, pharmacy_id })} options={data.pharmacies} required />
+    <Lookup label="Apotek" value={form.pharmacy_id} set={(pharmacy_id) => setForm({ ...form, pharmacy_id })} options={data.pharmacies} placeholder="Cari apotek" required />
     <Lines label="Produk" rows={form.items} products={data.products} qtyKey="quantity_sent" set={(items) => setForm({ ...form, items })} />
     <Field label="Catatan" value={form.notes} set={(notes) => setForm({ ...form, notes })} wide textarea />
-    <Actions editing={Boolean(edit)} clear={cancel} disabled={saving} />
+    <Actions editing={Boolean(edit)} clear={cancel} />
   </FormGrid>;
 }
 
@@ -678,10 +688,9 @@ function Sales({ data, filters, setFilters, run, userId, businessId, defaultPhar
     .filter((row) => !filters.month || row.date?.startsWith(filters.month))
     .filter((row) => !filter || row.pharmacy_id === filter)
     .sort((a, b) => byText(saleCode(data, a), saleCode(data, b)) || byText(productName(data, a.product_id), productName(data, b.product_id)));
-  const headers = canDelete ? ["Kode", "Tanggal", "Apotek", "Produk", "Terjual (unit)", "Pendapatan penjualan (Rp)", "Laba penjualan (Rp)", "Tindakan"] : ["Kode", "Tanggal", "Apotek", "Produk", "Terjual (unit)", "Catatan"];
+  const headers = ["Apotek", "Produk", "Terjual (unit)", "Nilai penjualan (Rp)", "Rincian", ...(canDelete ? ["Tindakan"] : [])];
   function closeForm() {
     setFormOpen(false);
-    setEdit(null);
   }
   function openForm(row = null) {
     setEdit(row);
@@ -699,50 +708,44 @@ function Sales({ data, filters, setFilters, run, userId, businessId, defaultPhar
       onAdd={() => openForm()}
       closeForm={closeForm}
       form={<SaleForm data={data} edit={edit} defaultPharmacyId={defaultPharmacyId} clear={closeForm} onSave={async (item) => {
-        const result = await run(() => saveSale(item, userId, businessId, data.products), "Laporan penjualan tersimpan.");
+        const result = await run(() => saveSale(item, businessId), "Laporan penjualan tersimpan.");
         return result;
       }} />}
       filter={<><MonthFilter filters={filters} setFilters={setFilters} /><Lookup label="Filter penjualan per apotek" value={filter} set={setFilter} options={data.pharmacies} placeholder="Semua apotek" /></>}
       table={<Table className={canDelete ? "sales-table" : ""} headers={headers} rows={saleRows} render={(row) => {
-        if (!canDelete) return [saleCode(data, row), row.date, pharmacyName(data, row.pharmacy_id), productName(data, row.product_id), row.quantity_sold, row.notes];
-        return [
-          <div className="table-cell-stack"><strong>{saleCode(data, row)}</strong><small>{creatorName(data, row.owner_id)}</small></div>,
-          row.date,
+        const cells = [
           pharmacyName(data, row.pharmacy_id),
-          <div className="table-cell-stack"><strong>{productName(data, row.product_id)}</strong>{row.notes && <small>{row.notes}</small>}</div>,
+          productName(data, row.product_id),
           row.quantity_sold,
           money.format(saleOmzet(data, row)),
-          money.format(saleProfit(data, row)),
-          <RowActions name={row.name || row.code || saleCode(data, row) || "catatan"} onEdit={() => openForm(row)} onDelete={() => run(() => removeSaleItem(row, userId), "Penjualan dihapus.")} />,
+          <details className="record-details"><summary>{saleCode(data, row)} · {row.date}</summary><dl><div><dt>Dicatat oleh</dt><dd>{creatorName(data, row.owner_id)}</dd></div>{canDelete && <div><dt>Laba penjualan</dt><dd>{money.format(saleProfit(data, row))}</dd></div>}<div><dt>Catatan</dt><dd>{row.notes || "—"}</dd></div></dl></details>,
         ];
+        if (canDelete) cells.push(<RowActions name={saleCode(data, row) || "penjualan"} deleteLabel="Batalkan" onEdit={() => openForm(row)} onDelete={() => voidRecord("sale", { ...row, id: row.report_id }, run)} />);
+        return cells;
       }} />}
     />
   );
 }
 
 function SaleForm({ data, edit, defaultPharmacyId = "", clear, onSave }) {
-  const [form, setForm] = useState(blankSale(data, defaultPharmacyId));
-  const [saving, submit] = useSubmitLock();
-  useEffect(() => {
-    if (edit) setForm(saleForEdit(data, edit));
-  }, [edit?.report_id]);
-  const products = form.pharmacy_id ? data.products.filter((product) => stockAt(data, form.pharmacy_id, product.id) > 0 || form.items.some((line) => line.product_id === product.id)) : data.products;
+  const [form, setForm, resetForm] = useFormDraft("sale", () => edit ? saleForEdit(data, edit) : blankSale(data, defaultPharmacyId), edit?.report_id);
+  const products = form.pharmacy_id ? data.products.filter((product) => availableStock(data, form.pharmacy_id, product.id) > 0 || form.items.some((line) => line.product_id === product.id)) : data.products;
   function cancel() {
-    setForm(blankSale(data, defaultPharmacyId));
+    resetForm();
     clear?.();
   }
   function stockLimit(line, index) {
     const restored = edit && edit.pharmacy_id === form.pharmacy_id ? data.salesItems.filter((item) => item.report_id === edit.report_id && item.product_id === line.product_id).reduce((sum, item) => sum + Number(item.quantity_sold), 0) : 0;
     const elsewhere = form.items.reduce((sum, item, i) => sum + (i !== index && item.product_id === line.product_id ? Number(item.quantity_sold || 0) : 0), 0);
-    return Math.max(0, stockAt(data, form.pharmacy_id, line.product_id) + restored - elsewhere);
+    return Math.max(0, availableStock(data, form.pharmacy_id, line.product_id) + restored - elsewhere);
   }
   const total = mergeLines(form.items, "quantity_sold").reduce((sum, line) => sum + saleOmzet(data, line), 0);
-  return <FormGrid onSubmit={() => submit(() => onSave(form), cancel)}>
+  return <FormGrid onSubmit={async () => { const result = await onSave(form); if (result?.ok) cancel(); return result; }}>
     <Field label="Tanggal" type="date" value={form.date} set={(date) => setForm({ ...form, date })} required />
-    <Lookup label="Apotek" value={form.pharmacy_id} set={(pharmacy_id) => setForm({ ...form, pharmacy_id })} options={data.pharmacies} required />
+    <Lookup label="Apotek" value={form.pharmacy_id} set={(pharmacy_id) => setForm({ ...form, pharmacy_id })} options={data.pharmacies} placeholder="Cari apotek" required />
     <Lines label="Produk" rows={form.items} products={products} qtyKey="quantity_sold" stockLimit={stockLimit} set={(items) => setForm({ ...form, items })} />
     <Field label="Catatan" value={form.notes} set={(notes) => setForm({ ...form, notes })} wide textarea />
-    <div className="wide sale-summary"><output aria-live="polite">Pendapatan penjualan (Rp) <strong>{money.format(total)}</strong></output><Actions editing={Boolean(edit)} clear={cancel} disabled={saving} actionLabel={edit ? "Perbarui penjualan" : "Simpan penjualan"} /></div>
+    <div className="wide sale-summary"><output aria-live="polite">Pendapatan penjualan (Rp) <strong>{money.format(total)}</strong></output><Actions editing={Boolean(edit)} clear={cancel} actionLabel={edit ? "Perbarui penjualan" : "Simpan penjualan"} /></div>
   </FormGrid>;
 }
 
@@ -765,7 +768,7 @@ function InventoryReturns({ data, filters, setFilters, run, userId, businessId, 
     onAdd={() => setFormOpen(true)}
     closeForm={() => setFormOpen(false)}
     form={<InventoryReturnForm data={data} defaultPharmacyId={defaultPharmacyId} onSave={async (item) => {
-      const result = await run(() => saveInventoryReturn(item, userId, businessId, data), "Retur stok tercatat.");
+      const result = await run(() => saveInventoryReturn(item, businessId), "Retur stok tercatat.");
       if (result.ok) setFormOpen(false);
       return result;
     }} />}
@@ -774,27 +777,26 @@ function InventoryReturns({ data, filters, setFilters, run, userId, businessId, 
       const cells = [row.code, row.date, pharmacyName(data, row.pharmacy_id), productName(data, row.product_id), row.quantity_returned, displayName(row.reason)];
       if (canDelete) cells.push(creatorName(data, row.owner_id));
       cells.push(row.notes);
-      if (canDelete) cells.push(<DeleteButton label={`Hapus retur ${row.code}`} onClick={() => run(() => removeInventoryReturn(row, userId), "Retur stok dihapus.")} />);
+      if (canDelete) cells.push(<DeleteButton label={`Batalkan retur ${row.code}`} onClick={() => voidRecord("return", row, run)} />);
       return cells;
     }} />}
   />;
 }
 
 function InventoryReturnForm({ data, defaultPharmacyId = "", onSave }) {
-  const [form, setForm] = useState(blankInventoryReturn(data, defaultPharmacyId));
-  const [saving, submit] = useSubmitLock();
+  const [form, setForm, resetForm] = useFormDraft("return", () => blankInventoryReturn(data, defaultPharmacyId));
   const products = form.pharmacy_id
     ? data.products.filter((product) => availableStock(data, form.pharmacy_id, product.id) > 0)
     : [];
   const available = form.pharmacy_id && form.product_id ? availableStock(data, form.pharmacy_id, form.product_id) : 0;
-  return <FormGrid onSubmit={() => submit(() => onSave(form), () => setForm(blankInventoryReturn(data, defaultPharmacyId)))}>
+  return <FormGrid onSubmit={async () => { const result = await onSave(form); if (result?.ok) resetForm(); return result; }}>
     <Field label="Tanggal" type="date" value={form.date} set={(date) => setForm({ ...form, date })} required />
-    <Lookup label="Apotek" value={form.pharmacy_id} set={(pharmacy_id) => setForm({ ...form, pharmacy_id, product_id: "" })} options={data.pharmacies} required />
+    <Lookup label="Apotek" value={form.pharmacy_id} set={(pharmacy_id) => setForm({ ...form, pharmacy_id, product_id: "" })} options={data.pharmacies} placeholder="Cari apotek" required />
     <Lookup label="Produk" value={form.product_id} set={(product_id) => setForm({ ...form, product_id })} options={products} placeholder={form.pharmacy_id ? "Pilih produk yang tersedia" : "Pilih apotek terlebih dahulu"} required />
     <Field label={`Jumlah (unit)${available ? ` (tersedia: ${available})` : ""}`} type="number" value={form.quantity_returned} set={(quantity_returned) => setForm({ ...form, quantity_returned })} min="1" max={available || undefined} required />
     <Lookup label="Alasan" value={form.reason} set={(reason) => setForm({ ...form, reason })} options={inventoryReturnReasonOptions} placeholder="Pilih alasan" required />
     <Field label="Catatan" value={form.notes} set={(notes) => setForm({ ...form, notes })} wide textarea />
-    <Actions disabled={saving} />
+    <Actions />
   </FormGrid>;
 }
 
@@ -806,7 +808,6 @@ function Payments({ data, filters, setFilters, run, userId, businessId, defaultP
   const headers = canDelete ? ["Kode", "Tanggal", "Apotek", "Pembayaran diterima (Rp)", "Dicatat oleh", "Catatan", "Tindakan"] : ["Kode", "Tanggal", "Apotek", "Pembayaran diterima (Rp)", "Catatan"];
   function closeForm() {
     setFormOpen(false);
-    setEdit(null);
   }
   function openForm(row = null) {
     setEdit(row);
@@ -816,13 +817,13 @@ function Payments({ data, filters, setFilters, run, userId, businessId, defaultP
     if (quickActionKey) openForm();
   }, [quickActionKey]);
   return <CrudPage title="Catatan pembayaran" actionLabel="Tambah pembayaran" formTitle={edit ? "Ubah pembayaran" : "Tambah pembayaran"} formOpen={formOpen} onAdd={() => openForm()} closeForm={closeForm} form={<PaymentForm data={data} edit={edit} defaultPharmacyId={defaultPharmacyId} clear={closeForm} onSave={async (item) => {
-    const result = await run(() => savePayment(item, userId, businessId), "Pembayaran tersimpan.");
+    const result = await run(() => saveMoneyRecord("payment", item, businessId), "Pembayaran tersimpan.");
     return result;
   }} />} filter={<><MonthFilter filters={filters} setFilters={setFilters} /><Lookup label="Filter pembayaran per apotek" value={pharmacyFilter} set={setPharmacyFilter} options={data.pharmacies} placeholder="Semua apotek" /></>} table={<Table headers={headers} rows={rows} render={(row) => {
     const cells = [row.code, row.date, pharmacyName(data, row.pharmacy_id), money.format(row.amount_paid)];
     if (canDelete) cells.push(creatorName(data, row.owner_id));
     cells.push(row.notes);
-    if (canDelete) cells.push(<RowActions name={row.name || row.code || saleCode(data, row) || "catatan"} onEdit={() => openForm(row)} onDelete={() => run(() => removePayment(row, userId), "Pembayaran dihapus.")} />);
+    if (canDelete) cells.push(<RowActions name={row.code || "pembayaran"} deleteLabel="Batalkan" onEdit={() => openForm(row)} onDelete={() => voidRecord("payment", row, run)} />);
     return cells;
   }} />} />;
 }
@@ -831,21 +832,47 @@ function PaymentForm({ data, edit, defaultPharmacyId = "", clear, onSave }) {
   const balances = balanceReportRows(data, {}, false);
   const pharmacies = data.pharmacies.filter((pharmacy) => balances.some((row) => row.pharmacy_id === pharmacy.id && row.balance > 0) || pharmacy.id === edit?.pharmacy_id);
   const eligibleDefaultPharmacyId = pharmacies.some((pharmacy) => pharmacy.id === defaultPharmacyId) ? defaultPharmacyId : "";
-  const [form, setForm] = useState(blankPayment(data, eligibleDefaultPharmacyId));
-  const [saving, submit] = useSubmitLock();
+  const [form, setForm, resetForm] = useFormDraft("payment", () => edit ? { ...edit, request_id: newRequestId() } : blankPayment(data, eligibleDefaultPharmacyId), edit?.id);
   const balance = balances.find((row) => row.pharmacy_id === form.pharmacy_id)?.balance || 0;
-  useEffect(() => setForm(edit || blankPayment(data, eligibleDefaultPharmacyId)), [edit?.id]);
+  const proposed = Number(form.amount_paid || 0);
+  const resultingBalance = paymentResultingBalance(balance, proposed, edit?.amount_paid);
   function cancel() {
-    setForm(blankPayment(data, eligibleDefaultPharmacyId));
+    resetForm();
     clear?.();
   }
-  return <FormGrid onSubmit={() => submit(() => onSave(form), cancel)}>
+  return <FormGrid onSubmit={async () => { const result = await onSave(form); if (result?.ok) cancel(); return result; }}>
     <Field label="Tanggal" type="date" value={form.date} set={(date) => setForm({ ...form, date })} required />
-    <Lookup label="Apotek" value={form.pharmacy_id} set={(pharmacy_id) => setForm({ ...form, pharmacy_id })} options={pharmacies} placeholder={pharmacies.length ? "Pilih apotek yang memiliki tagihan" : "Tidak ada apotek dengan sisa tagihan"} required />
+    <Lookup label="Apotek" value={form.pharmacy_id} set={(pharmacy_id) => setForm({ ...form, pharmacy_id })} options={pharmacies} placeholder={pharmacies.length ? "Cari apotek yang memiliki tagihan" : "Tidak ada apotek dengan sisa tagihan"} required />
     {form.pharmacy_id && <Metric className="wide" label={balance < 0 ? "Kelebihan pembayaran" : "Sisa tagihan"} value={money.format(Math.abs(balance))} tone={balance > 0 ? "amber" : "green"} />}
     <Field label="Pembayaran diterima (Rp)" type="number" value={form.amount_paid} set={(amount_paid) => setForm({ ...form, amount_paid })} required />
+    {form.pharmacy_id && <div className={`wide payment-preview${resultingBalance < 0 ? " warning" : ""}`} role="status"><span>Pembayaran yang diajukan <strong>{money.format(proposed)}</strong></span><span>{resultingBalance < 0 ? "Kelebihan pembayaran setelah disimpan" : "Sisa tagihan setelah disimpan"} <strong>{money.format(Math.abs(resultingBalance))}</strong></span>{resultingBalance < 0 && <b>Pembayaran melebihi sisa tagihan. Kelebihan tetap diperbolehkan.</b>}</div>}
     <Field label="Catatan" value={form.notes} set={(notes) => setForm({ ...form, notes })} wide textarea />
-    <Actions editing={Boolean(edit)} clear={cancel} disabled={saving} />
+    <Actions editing={Boolean(edit)} clear={cancel} />
+  </FormGrid>;
+}
+
+function SupplierPayments({ data, filters, setFilters, run, businessId }) {
+  const [edit, setEdit] = useState(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const rows = data.supplierPayments.filter((row) => !filters.month || row.date?.startsWith(filters.month)).sort(byCode);
+  const closeForm = () => setFormOpen(false);
+  const openForm = (row = null) => { setEdit(row); setFormOpen(true); };
+  return <CrudPage title="Pembayaran pemasok" actionLabel="Tambah pembayaran pemasok" formTitle={edit ? "Ubah pembayaran pemasok" : "Tambah pembayaran pemasok"} formOpen={formOpen} onAdd={() => openForm()} closeForm={closeForm} form={<SupplierPaymentForm data={data} edit={edit} clear={closeForm} onSave={(item) => run(() => saveMoneyRecord("supplier_payment", item, businessId), "Pembayaran pemasok tersimpan.")} />} filter={<MonthFilter filters={filters} setFilters={setFilters} />} table={<Table headers={["Kode", "Tanggal", "Pemasok", "Referensi", "Jumlah dibayar (Rp)", "Catatan", "Tindakan"]} rows={rows} render={(row) => [row.code, row.date, row.supplier, row.reference, money.format(row.amount), row.notes, <RowActions name={row.code || "pembayaran pemasok"} deleteLabel="Batalkan" onEdit={() => openForm(row)} onDelete={() => voidRecord("supplier_payment", row, run)} />]} />} />;
+}
+
+function SupplierPaymentForm({ data, edit, clear, onSave }) {
+  const [form, setForm, resetForm] = useFormDraft("supplier-payment", () => edit ? { ...edit, request_id: newRequestId() } : blankSupplierPayment(data), edit?.id);
+  function cancel() {
+    resetForm();
+    clear?.();
+  }
+  return <FormGrid onSubmit={async () => { const result = await onSave(form); if (result?.ok) cancel(); return result; }}>
+    <Field label="Tanggal" type="date" value={form.date} set={(date) => setForm({ ...form, date })} required />
+    <Field label="Pemasok" value={form.supplier} set={(supplier) => setForm({ ...form, supplier })} required />
+    <Field label="Jumlah dibayar (Rp)" type="number" value={form.amount} set={(amount) => setForm({ ...form, amount })} required />
+    <Field label="Referensi" value={form.reference} set={(reference) => setForm({ ...form, reference })} />
+    <Field label="Catatan" value={form.notes} set={(notes) => setForm({ ...form, notes })} wide textarea />
+    <Actions editing={Boolean(edit)} clear={cancel} />
   </FormGrid>;
 }
 
@@ -853,21 +880,20 @@ function Expenses({ data, filters, setFilters, run, userId, businessId }) {
   const [formOpen, setFormOpen] = useState(false);
   const rows = data.expenses.filter((row) => !filters.month || row.date?.startsWith(filters.month)).sort(byCode);
   return <CrudPage title="Catatan pengeluaran" actionLabel="Tambah pengeluaran" formTitle="Tambah pengeluaran" formOpen={formOpen} onAdd={() => setFormOpen(true)} closeForm={() => setFormOpen(false)} form={<ExpenseForm data={data} onSave={async (item) => {
-    const result = await run(() => saveExpense(item, userId, businessId), "Pengeluaran tersimpan.");
+    const result = await run(() => saveMoneyRecord("expense", item, businessId), "Pengeluaran tersimpan.");
     if (result.ok) setFormOpen(false);
     return result;
-  }} />} filter={<MonthFilter filters={filters} setFilters={setFilters} />} table={<Table headers={["Kode", "Tanggal", "Kategori", "Jumlah pengeluaran (Rp)", "Catatan", "Tindakan"]} rows={rows} render={(row) => [row.code, row.date, displayName(row.category), money.format(row.amount), row.notes, <DeleteButton label={`Hapus pengeluaran ${row.code}`} onClick={() => run(() => removeExpense(row, userId), "Pengeluaran dihapus.")} />]} />} />;
+  }} />} filter={<MonthFilter filters={filters} setFilters={setFilters} />} table={<Table headers={["Kode", "Tanggal", "Kategori", "Jumlah pengeluaran (Rp)", "Catatan", "Tindakan"]} rows={rows} render={(row) => [row.code, row.date, displayName(row.category), money.format(row.amount), row.notes, <DeleteButton label={`Batalkan pengeluaran ${row.code}`} onClick={() => voidRecord("expense", row, run)} />]} />} />;
 }
 
 function ExpenseForm({ data, onSave }) {
-  const [form, setForm] = useState(blankExpense(data));
-  const [saving, submit] = useSubmitLock();
-  return <FormGrid onSubmit={() => submit(() => onSave(form), () => setForm(blankExpense(data)))}>
+  const [form, setForm, resetForm] = useFormDraft("expense", () => blankExpense(data));
+  return <FormGrid onSubmit={async () => { const result = await onSave(form); if (result?.ok) resetForm(); return result; }}>
     <Field label="Tanggal" type="date" value={form.date} set={(date) => setForm({ ...form, date })} required />
     <Lookup label="Kategori" value={form.category} set={(category) => setForm({ ...form, category })} options={expenseCategoryOptions} placeholder="Pilih kategori" required />
     <Field label="Jumlah pengeluaran (Rp)" type="number" value={form.amount} set={(amount) => setForm({ ...form, amount })} required />
     <Field label="Catatan" value={form.notes} set={(notes) => setForm({ ...form, notes })} wide textarea />
-    <Actions disabled={saving} />
+    <Actions />
   </FormGrid>;
 }
 
@@ -902,13 +928,12 @@ function Team({ data, run, userId, userEmail, businessId }) {
 }
 
 function TeamForm({ onSave }) {
-  const [form, setForm] = useState({ display_name: "", email: "", role: "salesperson" });
-  const [saving, submit] = useSubmitLock();
-  return <FormGrid onSubmit={() => submit(() => onSave(form), () => setForm({ display_name: "", email: "", role: "salesperson" }))}>
+  const [form, setForm, resetForm] = useFormDraft("team", () => ({ display_name: "", email: "", role: "salesperson" }));
+  return <FormGrid onSubmit={async () => { const result = await onSave(form); if (result?.ok) resetForm(); return result; }}>
     <Field label="Nama" value={form.display_name} set={(display_name) => setForm({ ...form, display_name })} />
     <Field label="Email" type="email" value={form.email} set={(email) => setForm({ ...form, email })} required />
     <Lookup label="Peran" value={form.role} set={(role) => setForm({ ...form, role })} options={teamRoleOptions} required />
-    <Actions disabled={saving} />
+    <Actions />
   </FormGrid>;
 }
 
@@ -949,7 +974,9 @@ function Finance({ data, filters, setFilters }) {
   const t = totals(data, filters);
   const cashbook = financeCashbookRows(data, filters);
   const cashIn = cashbook.reduce((total, row) => total + row.cash_in, 0);
-  const cashOut = cashbook.reduce((total, row) => total + row.cash_out, 0);
+  const operatingOut = cashbook.filter((row) => row.type === "Expense").reduce((total, row) => total + row.cash_out, 0);
+  const supplierOut = cashbook.filter((row) => row.type === "Supplier payment").reduce((total, row) => total + row.cash_out, 0);
+  const cashOut = operatingOut + supplierOut;
   const netCash = cashIn - cashOut;
   return <>
     <section className="panel toolbar-panel">
@@ -964,22 +991,25 @@ function Finance({ data, filters, setFilters }) {
         <Lookup label="Apotek" value={filters.pharmacyId} set={(pharmacyId) => setFilters({ ...filters, pharmacyId })} options={data.pharmacies} placeholder="Semua apotek" />
       </div>
     </section>
-    <p className="muted">Tiga angka pertama dan tabel mengikuti periode serta apotek pilihan. Nilai stok dikirim bukan bukti uang dibayarkan. Filter apotek mengecualikan pengeluaran bersama. Angka lainnya mencakup semua apotek.</p>
+    <p className="muted">Pembayaran pelanggan mengikuti periode dan apotek pilihan. Pembayaran pemasok serta pengeluaran usaha tidak dialokasikan ke apotek, sehingga tetap ditampilkan terpisah sebagai arus kas bersama. Nilai stok dikirim bukan bukti uang dibayarkan. Arus kas tercatat belum tentu sama dengan saldo bank karena kelengkapannya bergantung pada catatan yang dimasukkan.</p>
     <MetricNotes filters={filters} ledger />
     <section className="cards">
       <Metric label="Pembayaran diterima (Rp)" value={money.format(cashIn)} tone="green" />
-      <Metric label="Pengeluaran + nilai stok dikirim (Rp)" value={money.format(cashOut)} tone="red" />
-      <Metric label="Pembayaran dikurangi pengeluaran & stok dikirim (Rp)" value={money.format(netCash)} tone={netCash < 0 ? "red" : "green"} />
+      <Metric label="Pembayaran pemasok tercatat (Rp)" value={money.format(supplierOut)} tone="red" />
+      <Metric label="Pengeluaran usaha tercatat (Rp)" value={money.format(operatingOut)} tone="red" />
+      <Metric label="Arus kas tercatat bersih (Rp)" value={money.format(netCash)} tone={netCash < 0 ? "red" : "green"} />
+      <Metric label="Nilai stok dikirim (harga beli, bukan kas, Rp)" value={money.format(t.modal_delivered)} />
       <Metric label={balanceLabel(filters)} value={money.format(t.unpaid)} tone="amber" />
-      <Metric label="Laba setelah kerugian & pengeluaran (Rp)" value={money.format(t.profit)} tone={t.profit < 0 ? "red" : "green"} />
+      <Metric label={filters.pharmacyId ? "Laba penjualan setelah kerugian stok, belum dialokasikan pengeluaran (Rp)" : "Laba setelah kerugian & pengeluaran (Rp)"} value={money.format(t.profit)} tone={t.profit < 0 ? "red" : "green"} />
       <Metric label="Nilai sisa stok (harga jual, Rp)" value={money.format(t.inventory_value)} />
     </section>
-    <h3>Pembayaran, pengeluaran &amp; nilai pengiriman</h3>
-    <Table mobileCards={false} headers={["Tanggal", "Jenis", "Referensi", "Pihak", "Pembayaran diterima (Rp)", "Pengeluaran + nilai stok dikirim (Rp)", "Pembayaran dikurangi pengeluaran & stok dikirim (Rp)", "Catatan"]} rows={cashbook} render={(row) => [row.date, row.type === "Stock capital" ? "Stok dikirim (harga beli)" : displayName(row.type), row.ref, displayName(row.party), money.format(row.cash_in), money.format(row.cash_out), money.format(row.cash_in - row.cash_out), row.notes]} />
+    <h3>Arus kas yang dicatat</h3>
+    <Table mobileCards={false} headers={["Tanggal", "Jenis", "Referensi", "Pihak", "Cakupan", "Kas masuk (Rp)", "Kas keluar (Rp)", "Arus bersih (Rp)", "Catatan"]} rows={cashbook} render={(row) => [row.date, displayName(row.type), row.ref, displayName(row.party), row.pharmacy_id ? "Apotek pilihan" : "Bersama (tidak dialokasikan)", money.format(row.cash_in), money.format(row.cash_out), money.format(row.cash_in - row.cash_out), row.notes]} />
   </>;
 }
 
 function Reports({ data, filters, setFilters }) {
+  const invalidRange = Boolean(filters.startDate && filters.endDate && filters.startDate > filters.endDate);
   const stockRows = stockReportRows(data, filters);
   const balanceRows = balanceReportRows(data, filters);
   const t = totals(data, filters);
@@ -992,7 +1022,9 @@ function Reports({ data, filters, setFilters }) {
     ["Diretur (unit)", t.returned],
     ["Kerugian stok rusak/kedaluwarsa (Rp)", money.format(t.stock_loss)],
     ["Laba penjualan (Rp)", money.format(t.gross_profit)],
-    ["Pengeluaran", money.format(t.expenses)],
+    [filters.pharmacyId ? "Pengeluaran dialokasikan ke apotek (Rp)" : "Pengeluaran usaha tercatat (Rp)", money.format(t.expenses)],
+    ...(filters.pharmacyId ? [["Pengeluaran bersama tidak dialokasikan (Rp)", money.format(t.unallocated_expenses)]] : []),
+    [filters.pharmacyId ? "Pembayaran pemasok seluruh usaha, tidak dialokasikan (Rp)" : "Pembayaran pemasok tercatat (Rp)", money.format(t.supplier_payments)],
     ["Laba setelah kerugian & pengeluaran (Rp)", money.format(t.profit)],
     ["Pembayaran dikurangi HPP & pengeluaran (Rp)", money.format(t.cash_earned)],
   ];
@@ -1003,9 +1035,9 @@ function Reports({ data, filters, setFilters }) {
         <div className="section-head">
           <h3>Laporan stok &amp; tagihan</h3>
           <div className="inline">
-            <button onClick={() => exportMonthlyReport(filters, summary, stockRows, moneyRows)}>CSV ringkasan</button>
-            <button onClick={() => exportCsv("stock-report", stockRows, ["pharmacy", "product", "last_stock", "sent", "sold", "returned", "remaining", "inventory_value", "omzet", "modal", "modal_delivered", "modal_sold", "modal_remaining", "stock_loss", "profit"], filters)}>CSV stok</button>
-            <button onClick={() => exportCsv("balance-report", balanceRows, ["pharmacy", "inventory_value", "omzet", "modal", "modal_delivered", "modal_sold", "modal_remaining", "paid", "balance"], filters)}>CSV tagihan</button>
+            <button disabled={invalidRange} onClick={() => exportMonthlyReport(filters, summary, stockRows, moneyRows)}>CSV ringkasan</button>
+            <button disabled={invalidRange} onClick={() => exportCsv("stock-report", stockRows, ["pharmacy", "product", "last_stock", "sent", "sold", "returned", "remaining", "inventory_value", "omzet", "modal", "modal_delivered", "modal_sold", "modal_remaining", "stock_loss", "profit"], filters)}>CSV stok</button>
+            <button disabled={invalidRange} onClick={() => exportCsv("balance-report", balanceRows, ["pharmacy", "inventory_value", "omzet", "modal", "modal_delivered", "modal_sold", "modal_remaining", "paid", "balance"], filters)}>CSV tagihan</button>
           </div>
         </div>
         <div className="filters">
@@ -1016,8 +1048,9 @@ function Reports({ data, filters, setFilters }) {
           <button className="secondary" onClick={() => setFilters({ month: "", pharmacyId: "", startDate: "", endDate: "" })}>Reset filter</button>
         </div>
       </section>
+      {invalidRange && <div className="error-panel" role="alert"><strong>Rentang tanggal tidak valid.</strong><span>Tanggal mulai harus sama dengan atau sebelum tanggal akhir.</span></div>}
       <MetricNotes filters={filters} />
-       <p className="muted">Ringkasan mencakup semua apotek; tabel mengikuti apotek pilihan. Pendapatan penjualan apotek mengikuti periode tagihan; pembayaran apotek mengikuti periode pilihan; laba penjualan mengikuti periode aktivitas. Pembayaran dikurangi HPP per apotek belum dikurangi pengeluaran dan kerugian stok.</p>
+       <p className="muted">Ringkasan, tabel, dan ekspor mengikuti apotek pilihan. Pendapatan penjualan dan saldo tagihan mencakup riwayat yang diperlukan sampai akhir periode; pembayaran diterima, laba penjualan, retur, dan pengeluaran mengikuti aktivitas periode. Pengeluaran bersama tidak dialokasikan saat satu apotek dipilih.</p>
       <section className="cards">{summary.map(([label, value]) => <Metric key={label} label={label} value={value} />)}</section>
       <h3>Laporan stok</h3>
       <Table mobileCards={false} headers={["Apotek", "Produk", "Stok awal (unit)", "Dikirim (unit)", "Terjual (unit)", "Diretur (unit)", "Sisa stok (unit)", "Kerugian stok rusak/kedaluwarsa (Rp)"]} rows={stockRows} render={(row) => [row.pharmacy, row.product, row.last_stock, row.sent, row.sold, row.returned, row.remaining, money.format(row.stock_loss)]} />
@@ -1111,17 +1144,19 @@ function CrudPage({ title, form, table, search, query, setQuery, searchOptions =
 
 function Dialog({ title, open, onClose, children }) {
   const dialogRef = useRef(null);
+  const triggerRef = useRef(null);
   useEffect(() => {
-    if (!open) return;
     const dialog = dialogRef.current;
-    const trigger = document.activeElement;
-    dialog.showModal();
-    document.body.classList.add("dialog-open");
-    return () => {
+    if (open && !dialog.open) {
+      triggerRef.current = document.activeElement;
+      dialog.showModal();
+      document.body.classList.add("dialog-open");
+    } else if (!open && dialog.open) {
       dialog.close();
       document.body.classList.remove("dialog-open");
-      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
-    };
+      if (triggerRef.current?.isConnected) triggerRef.current.focus({ preventScroll: true });
+    }
+    return () => document.body.classList.remove("dialog-open");
   }, [open]);
   function close() {
     if (!dialogRef.current?.querySelector('form[aria-busy="true"]')) onClose?.();
@@ -1140,7 +1175,6 @@ function Dialog({ title, open, onClose, children }) {
       first?.focus();
     }
   }
-  if (!open) return null;
   return createPortal(<dialog ref={dialogRef} className="dialog-panel" aria-label={title} onKeyDown={containFocus} onCancel={(event) => { event.preventDefault(); close(); }}>
     <div className="dialog-head">
       <div>
@@ -1151,6 +1185,43 @@ function Dialog({ title, open, onClose, children }) {
     </div>
     {children}
   </dialog>, document.body);
+}
+
+function useFormDraft(kind, initial, recordId = "new") {
+  const scope = React.useContext(FormDraftScope);
+  const key = `herbal_draft:v1:${scope}:${kind}:${recordId}`;
+  function load() {
+    const value = initial();
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(key));
+      const valid = saved && typeof saved === "object" && !Array.isArray(saved) && Object.keys(value).every((field) => field in saved);
+      const validItems = !value.items || (Array.isArray(saved?.items) && saved.items.length && saved.items.every((item) => item && typeof item === "object" && Object.keys(value.items[0] || {}).every((field) => field in item)));
+      if (valid && validItems) return { key, value: saved };
+    } catch {
+      // A corrupt draft or unavailable storage must not block data entry.
+    }
+    return { key, value };
+  }
+  const [state, setState] = useState(load);
+  const current = state.key === key ? state : load();
+  if (state.key !== key) setState(current);
+  function setForm(value) {
+    setState({ key, value });
+    try {
+      sessionStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      // Keep the form usable when browser storage is blocked or full.
+    }
+  }
+  function resetForm() {
+    setState({ key, value: initial() });
+    try {
+      sessionStorage.removeItem(key);
+    } catch {
+      // Storage may be unavailable in private browsing.
+    }
+  }
+  return [current.value, setForm, resetForm];
 }
 
 function FormGrid({ children, onSubmit }) {
@@ -1174,29 +1245,10 @@ function FormGrid({ children, onSubmit }) {
     }
   }
   return <form className="form-grid" aria-busy={busy} onSubmit={save}>
-    <p className="form-hint">Kolom bertanda * wajib diisi.</p>
+    <p className="form-hint" role="status" aria-live="polite">{busy ? "Menyimpan data…" : "Kolom bertanda * wajib diisi."}</p>
     <fieldset disabled={busy}>{children}</fieldset>
     {error && <div className="error-panel" role="alert"><strong>Data belum berhasil disimpan.</strong><span>{error}</span><span>Isian Anda tetap tersimpan di formulir. Periksa lalu coba lagi.</span></div>}
   </form>;
-}
-
-function useSubmitLock() {
-  const [saving, setSaving] = useState(false);
-  const savingRef = useRef(false);
-  async function submit(action, onSuccess) {
-    if (savingRef.current) return;
-    savingRef.current = true;
-    setSaving(true);
-    try {
-      const result = await action();
-      if (result?.ok) onSuccess?.(result);
-      return result;
-    } finally {
-      savingRef.current = false;
-      setSaving(false);
-    }
-  }
-  return [saving, submit];
 }
 
 function Field({ label, value, set, type = "text", required = false, wide = false, textarea = false, options = [], min, max, hint }) {
@@ -1266,22 +1318,21 @@ function Lines({ label, rows, products, qtyKey, set, stockLimit }) {
   }
   return <div className="wide line-box"><span>{label}</span>{rows.map((row, index) => (
     <div className="line" key={index}>
-      <Lookup label="Produk" value={row.product_id} set={(product_id) => update(index, product_id === row.product_id ? { product_id } : { product_id, purchase_price: undefined, selling_price: undefined })} options={products} required />
+      <Lookup label="Produk" value={row.product_id} set={(product_id) => update(index, product_id === row.product_id ? { product_id } : { product_id, purchase_price: undefined, selling_price: undefined })} options={products} placeholder="Cari produk" required />
       <Field label="Jumlah (unit)" type="number" min="1" max={stockLimit && row.product_id ? stockLimit(row, index) : undefined} hint={stockLimit && row.product_id ? `Tersedia untuk baris ini: ${stockLimit(row, index)} unit, setelah dikurangi baris lainnya.` : undefined} value={row[qtyKey]} set={(value) => update(index, { [qtyKey]: value })} required />
       <button className="secondary" type="button" disabled={rows.length === 1} onClick={() => set(rows.filter((_row, i) => i !== index))}>Hapus</button>
     </div>
   ))}<button className="secondary" type="button" onClick={() => set([...rows, { product_id: "", [qtyKey]: 1 }])}>Tambah produk</button></div>;
 }
 
-function Actions({ editing, clear, disabled = false, actionLabel }) {
-  const label = disabled ? "Menyimpan..." : actionLabel || (editing ? "Perbarui" : "Simpan");
-  return <div className="wide form-actions"><button type="submit" className={disabled ? "saving" : ""} disabled={disabled}><Save /> <span>{label}</span></button>{editing && <button type="button" className="secondary" onClick={clear} disabled={disabled}><X /> <span>Batal ubah</span></button>}</div>;
+function Actions({ editing, clear, actionLabel }) {
+  return <div className="wide form-actions"><button type="submit"><Save /> <span>{actionLabel || (editing ? "Perbarui" : "Simpan")}</span></button>{editing && <button type="button" className="secondary" onClick={clear}><X /> <span>Batal ubah</span></button>}</div>;
 }
 
-function RowActions({ onEdit, onDelete, name = "catatan" }) {
+function RowActions({ onEdit, onDelete, name = "catatan", deleteLabel = "Hapus" }) {
   return <div className="row-actions">
     <button className="secondary icon-button" aria-label={`Ubah ${name}`} title={`Ubah ${name}`} onClick={onEdit}><Pencil /></button>
-    <DeleteButton onClick={onDelete} label={`Hapus ${name}`} />
+    <DeleteButton onClick={onDelete} label={`${deleteLabel} ${name}`} />
   </div>;
 }
 
@@ -1309,7 +1360,8 @@ function Table({ headers, rows, render, className = "", mobileCards = true, rese
   </>;
 }
 
-function Metric({ label, value, icon: Icon, tone = "neutral", featured = false, primaryLabel = "", details = [], className = "" }) {
+function Metric({ label, value, icon: Icon, tone = "neutral", featured = false, primaryLabel = "", details = [], className = "", compact = false }) {
+  const detailContent = details.length > 0 && <div className="metric-details">{details.map((detail) => <div className={`metric-detail tone-${detail.tone || "neutral"}`} key={detail.label}><span>{detail.label}</span><strong>{detail.value}</strong></div>)}</div>;
   return <article className={`metric tone-${tone}${featured ? " featured" : ""}${details.length ? " grouped" : ""}${className ? ` ${className}` : ""}`}>
     <div className="metric-head">
       <span>{label}</span>
@@ -1317,7 +1369,7 @@ function Metric({ label, value, icon: Icon, tone = "neutral", featured = false, 
     </div>
     {primaryLabel && <span className="metric-primary-label">{primaryLabel}</span>}
     <strong>{typeof value === "number" ? numbers.format(value) : value}</strong>
-    {details.length > 0 && <div className="metric-details">{details.map((detail) => <div className={`metric-detail tone-${detail.tone || "neutral"}`} key={detail.label}><span>{detail.label}</span><strong>{detail.value}</strong></div>)}</div>}
+    {detailContent && (compact ? <details className="metric-breakdown"><summary aria-label={`Rincian ${label}`}>Rincian</summary>{detailContent}</details> : detailContent)}
   </article>;
 }
 
@@ -1388,7 +1440,7 @@ async function loadMemberships(userId) {
 
 async function loadAll(businessId, role) {
   const ownerOnly = role === "owner";
-  const [products, pharmacies, deliveryBatches, deliveryItems, salesReports, salesItems, inventoryReturns, payments, expenses, businessMembers, businessInvites, auditLogs] = await Promise.all([
+  const [products, pharmacies, deliveryBatches, deliveryItems, salesReports, salesItems, inventoryReturns, payments, supplierPayments, expenses, businessMembers, businessInvites, auditLogs] = await Promise.all([
     select("products", businessId),
     select("pharmacies", businessId),
     select("delivery_batches", businessId),
@@ -1397,6 +1449,7 @@ async function loadAll(businessId, role) {
     select("sales_items", businessId),
     select("inventory_returns", businessId),
     select("payments", businessId),
+    ownerOnly ? select("supplier_payments", businessId) : Promise.resolve([]),
     ownerOnly ? select("expenses", businessId) : Promise.resolve([]),
     select("business_members", businessId),
     ownerOnly ? selectOptional("business_invites", businessId, missingInviteSchema) : Promise.resolve([]),
@@ -1411,6 +1464,7 @@ async function loadAll(businessId, role) {
     salesItems,
     inventoryReturns,
     payments,
+    supplierPayments,
     expenses,
     businessMembers,
     businessInvites,
@@ -1457,6 +1511,7 @@ const TABLE_ORDER_COLUMNS = {
   sales_items: "id",
   inventory_returns: "id",
   payments: "id",
+  supplier_payments: "id",
   expenses: "id",
   business_members: "user_id",
   business_invites: "id",
@@ -1485,81 +1540,6 @@ async function selectOptional(table, businessId, isMissing) {
     if (isMissing(error)) return [];
     throw error;
   }
-}
-
-async function saveProduct(item, owner_id, business_id) {
-  const action = item.id ? "update" : "create";
-  await upsert("products", { ...item, code: item.id ? item.code : await nextCode("products", "P", business_id), owner_id, business_id, purchase_price: Number(item.purchase_price), selling_price: Number(item.selling_price) });
-  await logAudit(business_id, owner_id, action, "product", item.code || item.name, { name: item.name });
-}
-
-async function savePharmacy(item, owner_id, business_id) {
-  const action = item.id ? "update" : "create";
-  await upsert("pharmacies", { ...item, code: item.id ? item.code : await nextCode("pharmacies", "PH", business_id), owner_id, business_id });
-  await logAudit(business_id, owner_id, action, "pharmacy", item.code || item.name, { name: item.name });
-}
-
-async function saveDelivery(item, owner_id, business_id, products = []) {
-  const items = mergeLines(item.items, "quantity_sent");
-  if (!items.length) throw new Error("Tambahkan setidaknya satu produk dengan jumlah lebih dari nol.");
-  const action = item.id ? "update" : "create";
-  const row = { id: item.id, owner_id: item.owner_id || owner_id, business_id, code: item.id ? item.code : await nextCode("delivery_batches", "DB", business_id), date: item.date, pharmacy_id: item.pharmacy_id, notes: item.notes };
-  const batch = item.id ? await upsert("delivery_batches", row, true) : await insertOne("delivery_batches", row);
-  if (item.id) {
-    let query = supabase.from("delivery_items").delete().eq("batch_id", batch.id);
-    if (business_id) query = query.eq("business_id", business_id);
-    const { error } = await query;
-    if (error) throw error;
-  }
-  await insertRows("delivery_items", items.map((line) => ({ owner_id: row.owner_id, business_id, batch_id: batch.id, product_id: line.product_id, quantity_sent: Number(line.quantity_sent), purchase_price: snapshotPrice(line, products, "purchase_price") })));
-  await logAudit(business_id, owner_id, action, "delivery", row.code, { date: row.date, pharmacy_id: row.pharmacy_id, lines: items.length });
-}
-
-async function saveSale(item, owner_id, business_id, products = []) {
-  const items = mergeLines(item.items, "quantity_sold");
-  const action = item.id ? "update" : "create";
-  const row = { id: item.id, owner_id: item.owner_id || owner_id, business_id, code: item.id ? item.code : await nextCode("sales_reports", "S", business_id), date: item.date, pharmacy_id: item.pharmacy_id, notes: item.notes };
-  const report = item.id ? await upsert("sales_reports", row, true) : await insertOne("sales_reports", row);
-  if (item.id) {
-    let query = supabase.from("sales_items").delete().eq("report_id", report.id);
-    if (business_id) query = query.eq("business_id", business_id);
-    const { error } = await query;
-    if (error) throw error;
-  }
-  await insertRows("sales_items", items.map((line) => ({ owner_id: row.owner_id, business_id, report_id: report.id, product_id: line.product_id, quantity_sold: Number(line.quantity_sold), purchase_price: snapshotPrice(line, products, "purchase_price"), selling_price: snapshotPrice(line, products, "selling_price") })));
-  await logAudit(business_id, owner_id, action, "sale", row.code, { date: row.date, pharmacy_id: row.pharmacy_id, lines: items.length });
-}
-
-async function saveInventoryReturn(item, owner_id, business_id, data) {
-  const quantity_returned = validateInventoryReturn(data, item);
-  const code = await nextCode("inventory_returns", "R", business_id);
-  await insertOne("inventory_returns", {
-    owner_id,
-    business_id,
-    code,
-    date: item.date,
-    pharmacy_id: item.pharmacy_id,
-    product_id: item.product_id,
-    quantity_returned,
-    reason: item.reason,
-    notes: item.notes,
-    purchase_price: snapshotPrice(item, data.products, "purchase_price"),
-  });
-  await logAudit(business_id, owner_id, "create", "inventory return", code, { date: item.date, pharmacy_id: item.pharmacy_id, product_id: item.product_id, quantity_returned, reason: item.reason });
-}
-
-async function savePayment(item, owner_id, business_id) {
-  const action = item.id ? "update" : "create";
-  const row = { ...item, code: item.id ? item.code : await nextCode("payments", "PAY", business_id), owner_id: item.owner_id || owner_id, business_id, amount_paid: Number(item.amount_paid) };
-  if (item.id) await upsert("payments", row);
-  else await insertOne("payments", row);
-  await logAudit(business_id, owner_id, action, "payment", row.code, { date: row.date, pharmacy_id: row.pharmacy_id, amount_paid: row.amount_paid });
-}
-
-async function saveExpense(item, owner_id, business_id) {
-  const action = item.id ? "update" : "create";
-  await upsert("expenses", { ...item, code: item.id ? item.code : await nextCode("expenses", "E", business_id), owner_id, business_id, amount: Number(item.amount) });
-  await logAudit(business_id, owner_id, action, "expense", item.code || item.category, { category: item.category, amount: Number(item.amount) });
 }
 
 async function saveTeamInvite(item) {
@@ -1594,39 +1574,6 @@ async function saveTeamMemberName(member, display_name) {
   }
 }
 
-async function upsert(table, row, single = false) {
-  const query = supabase.from(table).upsert(row, { onConflict: row.business_id ? "business_id,code" : "owner_id,code" }).select();
-  const { data, error } = single ? await query.single() : await query;
-  if (error) throw error;
-  return single ? data : data?.[0];
-}
-
-async function insertRows(table, rows) {
-  if (!rows.length) return;
-  const { error } = await supabase.from(table).insert(rows);
-  if (error) throw error;
-}
-
-async function insertOne(table, row) {
-  const { data, error } = await supabase.from(table).insert(row).select().single();
-  if (error) throw error;
-  return data;
-}
-
-async function logAudit(business_id, actor_id, action, entity, record_code = "", details = {}) {
-  if (!business_id || !actor_id) return;
-  const { error } = await supabase.from("audit_logs").insert({ business_id, actor_id, action, entity, record_code, details });
-  if (error && !missingAuditSchema(error)) console.warn("Audit log failed:", error.message);
-}
-
-async function nextCode(table, prefix, businessId) {
-  let query = supabase.from(table).select("code");
-  if (businessId) query = query.eq("business_id", businessId);
-  const { data, error } = await query;
-  if (error) throw error;
-  return makeCode(prefix, data || []);
-}
-
 function mergeLines(lines, qtyKey) {
   const rows = new Map();
   for (const line of lines) {
@@ -1641,36 +1588,9 @@ function mergeLines(lines, qtyKey) {
   return [...rows.values()].filter((row) => row[qtyKey] > 0);
 }
 
-async function removeProduct(row, businessId, actorId) {
-  const used = await referenceCount("delivery_items", "product_id", row.id, businessId) + await referenceCount("sales_items", "product_id", row.id, businessId) + await referenceCount("inventory_returns", "product_id", row.id, businessId);
-  if (used) throw new Error("Produk tidak dapat dihapus karena sudah digunakan dalam pengiriman, penjualan, atau retur. Nama dan catatannya masih dapat diubah.");
-  await remove("products", row.id, "product");
-  await logAudit(businessId, actorId, "delete", "product", row.code, { name: row.name });
-}
-
-async function removePharmacy(row, businessId, actorId) {
-  const used = await referenceCount("delivery_batches", "pharmacy_id", row.id, businessId) + await referenceCount("sales_reports", "pharmacy_id", row.id, businessId) + await referenceCount("inventory_returns", "pharmacy_id", row.id, businessId) + await referenceCount("payments", "pharmacy_id", row.id, businessId);
-  if (used) throw new Error("Apotek tidak dapat dihapus karena sudah digunakan dalam pengiriman, penjualan, retur, atau pembayaran. Nama dan catatannya masih dapat diubah.");
-  await remove("pharmacies", row.id, "pharmacy");
-  await logAudit(businessId, actorId, "delete", "pharmacy", row.code, { name: row.name });
-}
-
-async function referenceCount(table, column, value, businessId) {
-  let query = supabase.from(table).select("id", { count: "exact", head: true }).eq(column, value);
-  if (businessId) query = query.eq("business_id", businessId);
-  const { count, error } = await query;
-  if (error) throw error;
-  return count || 0;
-}
-
 async function remove(table, id, label = "record") {
   if (!confirm(`Hapus ${displayName(label)} ini?`)) throw new Error("Penghapusan dibatalkan.");
   const { error } = await supabase.from(table).delete().eq("id", id);
-  if (error) throw error;
-}
-
-async function deleteWhere(table, column, value) {
-  const { error } = await supabase.from(table).delete().eq(column, value);
   if (error) throw error;
 }
 
@@ -1685,78 +1605,55 @@ async function removeTeamMember(member, currentUserId) {
   if (error) throw error;
 }
 
-async function removeDelivery(row, actorId) {
-  await remove("delivery_batches", row.id, "delivery");
-  await logAudit(row.business_id, actorId, "delete", "delivery", row.code, { date: row.date, pharmacy_id: row.pharmacy_id });
+function voidRecord(kind, row, run) {
+  if (!confirm(`Batalkan ${displayName(kind.replace("_", " "))} ${row.code || "ini"}? Catatan lama tetap tersimpan di riwayat.`)) return;
+  return run(() => voidDocument(kind, row), "Catatan dibatalkan.");
 }
 
-async function removeSaleItem(item, actorId) {
-  // ponytail: delete the clicked product line; the report may contain other lines.
-  await remove("sales_items", item.id, "sale");
-  await logAudit(item.business_id, actorId, "delete", "sale item", item.code || "", { report_id: item.report_id, product_id: item.product_id, quantity_sold: item.quantity_sold });
-  if (!await referenceCount("sales_items", "report_id", item.report_id, item.business_id)) {
-    await deleteWhere("sales_reports", "id", item.report_id);
-  }
-}
-
-async function removeInventoryReturn(row, actorId) {
-  await remove("inventory_returns", row.id, "inventory return");
-  await logAudit(row.business_id, actorId, "delete", "inventory return", row.code, { date: row.date, pharmacy_id: row.pharmacy_id, product_id: row.product_id, quantity_returned: row.quantity_returned, reason: row.reason });
-}
-
-async function removePayment(row, actorId) {
-  await remove("payments", row.id, "payment");
-  await logAudit(row.business_id, actorId, "delete", "payment", row.code, { date: row.date, pharmacy_id: row.pharmacy_id, amount_paid: row.amount_paid });
-}
-
-async function removeExpense(row, actorId) {
-  await remove("expenses", row.id, "expense");
-  await logAudit(row.business_id, actorId, "delete", "expense", row.code, { category: row.category, amount: row.amount });
+function removeMaster(kind, row, run) {
+  if (!confirm(`Hapus ${displayName(kind)} ${row.name}?`)) return;
+  return run(() => deleteMasterRecord(kind, row), `${displayName(kind)} dihapus.`);
 }
 
 function blankProduct(data) {
-  return { code: makeCode("P", data.products), name: "", supplier_name: "", purchase_price: "", selling_price: "", notes: "" };
+  return { request_id: newRequestId(), code: makeCode("P", data.products), name: "", supplier_name: "", purchase_price: "", selling_price: "", notes: "" };
 }
 
 function blankPharmacy(data) {
-  return { code: makeCode("PH", data.pharmacies), name: "", address: "", contact_person: "", phone_number: "", notes: "" };
+  return { request_id: newRequestId(), code: makeCode("PH", data.pharmacies), name: "", address: "", contact_person: "", phone_number: "", notes: "" };
 }
 
 function blankDelivery(data, pharmacy_id = "") {
-  return { code: makeCode("DB", data.deliveryBatches), date: today(), pharmacy_id, notes: "", items: [{ product_id: "", quantity_sent: 1 }] };
+  return { request_id: newRequestId(), code: makeCode("DB", data.deliveryBatches), date: today(), pharmacy_id, notes: "", items: [{ product_id: "", quantity_sent: 1 }] };
 }
 
 function blankSale(data, pharmacy_id = "") {
-  return { code: makeCode("S", data.salesReports), date: today(), pharmacy_id, notes: "", items: [{ product_id: "", quantity_sold: 1 }] };
+  return { request_id: newRequestId(), code: makeCode("S", data.salesReports), date: today(), pharmacy_id, notes: "", items: [{ product_id: "", quantity_sold: 1 }] };
 }
 
 function blankInventoryReturn(data, pharmacy_id = "") {
-  return { code: makeCode("R", data.inventoryReturns), date: today(), pharmacy_id, product_id: "", quantity_returned: 1, reason: "", notes: "" };
+  return { request_id: newRequestId(), code: makeCode("R", data.inventoryReturns), date: today(), pharmacy_id, product_id: "", quantity_returned: 1, reason: "", notes: "" };
 }
 
 function blankPayment(data, pharmacy_id = "") {
-  return { code: makeCode("PAY", data.payments), date: today(), pharmacy_id, amount_paid: "", notes: "" };
+  return { request_id: newRequestId(), code: makeCode("PAY", data.payments), date: today(), pharmacy_id, amount_paid: "", notes: "" };
 }
 
 function blankExpense(data) {
-  return { code: makeCode("E", data.expenses), date: today(), category: "", amount: "", notes: "" };
+  return { request_id: newRequestId(), code: makeCode("E", data.expenses), date: today(), category: "", amount: "", notes: "" };
+}
+
+function blankSupplierPayment(data) {
+  return { request_id: newRequestId(), code: makeCode("SPAY", data.supplierPayments), date: today(), amount: "", supplier: "", reference: "", notes: "" };
 }
 
 function deliveryForEdit(data, batch) {
-  return { ...batch, items: deliveryItemsForBatch(data, batch.id).map((item) => ({ product_id: item.product_id, quantity_sent: item.quantity_sent, purchase_price: item.purchase_price })) };
+  return { ...batch, request_id: newRequestId(), items: deliveryItemsForBatch(data, batch.id).map((item) => ({ product_id: item.product_id, quantity_sent: item.quantity_sent, purchase_price: item.purchase_price })) };
 }
 
 function saleForEdit(data, sale) {
   const report = data.salesReports.find((row) => row.id === sale.report_id) || {};
-  return { ...report, items: data.salesItems.filter((item) => item.report_id === sale.report_id).map((item) => ({ product_id: item.product_id, quantity_sold: item.quantity_sold, purchase_price: item.purchase_price, selling_price: item.selling_price })) };
-}
-
-function snapshotPrice(line, products, key) {
-  return line[key] == null ? Number(products.find((product) => product.id === line.product_id)?.[key] || 0) : Number(line[key] || 0);
-}
-
-function stockAt(data, pharmacy_id, product_id) {
-  return availableStock(data, pharmacy_id, product_id);
+  return { ...report, request_id: newRequestId(), items: data.salesItems.filter((item) => item.report_id === sale.report_id).map((item) => ({ product_id: item.product_id, quantity_sold: item.quantity_sold, purchase_price: item.purchase_price, selling_price: item.selling_price })) };
 }
 
 function includes(row, query) {
@@ -1820,8 +1717,7 @@ function saleCode(data, row) {
 
 function exportCsv(name, rows, keys, filters) {
   const headings = keys.map((key) => exportHeading(key, filters, name === "balance-report"));
-  const csv = [headings.map((heading) => JSON.stringify(heading)).join(","), ...rows.map((row) => keys.map((key) => JSON.stringify(row[key] ?? "")).join(","))].join("\r\n");
-  downloadFile(`${name}-${today()}.csv`, csv, "text/csv");
+  downloadFile(`${name}-${today()}.csv`, serializeCsv([headings, ...rows.map((row) => keys.map((key) => row[key] ?? ""))]), "text/csv;charset=utf-8");
 }
 
 function exportMonthlyReport(filters, summary, stockRows, moneyRows) {
@@ -1844,7 +1740,7 @@ function exportMonthlyReport(filters, summary, stockRows, moneyRows) {
     ["Apotek", "Pendapatan penjualan (Rp)", "Pembayaran diterima (Rp)", balanceLabel(filters), "Nilai stok sebelum penjualan & retur (Rp)", "Nilai stok dikirim (harga beli, Rp)", "Laba penjualan (Rp)", "Pembayaran dikurangi HPP (Rp)"],
     ...moneyRows.map((row) => [row.pharmacy, row.omzet, row.paid, row.balance, row.modal, row.modal_delivered, row.profit, row.cash_earned]),
   ];
-  downloadFile(`period-report-${filters.month || today()}.csv`, lines.map((row) => row.map((cell) => JSON.stringify(cell ?? "")).join(",")).join("\r\n"), "text/csv");
+  downloadFile(`period-report-${filters.month || today()}.csv`, serializeCsv(lines), "text/csv;charset=utf-8");
 }
 
 function auditDetails(details) {
@@ -1885,6 +1781,9 @@ function friendlySupabaseError(error) {
   if (/email not confirmed/i.test(text)) return messages.email_not_confirmed;
   if (/failed to fetch|networkerror|network request failed/i.test(text)) return "Koneksi gagal. Periksa jaringan lalu coba lagi.";
   if (/does not belong to this business/i.test(text)) return "Produk atau apotek tidak termasuk dalam usaha ini.";
+  if (/stock would become negative on the transaction date/i.test(text)) return "Transaksi membuat stok negatif pada tanggal tersebut. Periksa tanggal dan jumlah.";
+  if (/owner access required|do not have access to this business|authentication required/i.test(text)) return "Anda tidak memiliki izin untuk tindakan ini.";
+  if (/request identifier.*different payload/i.test(text)) return "Permintaan ini sudah digunakan untuk data yang berbeda. Muat ulang lalu coba lagi.";
   const returnLimit = text.match(/^Only ([\d.-]+) item\(s\) are available to return\./);
   if (returnLimit) return `Hanya ${returnLimit[1]} unit yang tersedia untuk diretur.`;
   if (/not found|does not exist|Could not find/i.test(text)) {

@@ -25,6 +25,7 @@ const data = {
     { id: "pay0", code: "PAY000", date: "2026-05-31", pharmacy_id: "ph1", amount_paid: 70000 },
     { id: "pay1", code: "PAY001", date: "2026-06-12", pharmacy_id: "ph1", amount_paid: 30000 },
   ],
+  supplierPayments: [{ id: "sp1", code: "SPAY001", date: "2026-06-04", supplier: "Supplier A", reference: "INV-1", amount: 20000 }],
   expenses: [{ id: "e1", code: "E001", date: "2026-06-03", category: "Gasoline", amount: 5000 }],
 };
 
@@ -52,6 +53,7 @@ assert.equal(total.omzet, 60000);
 assert.equal(total.paid, 30000);
 assert.equal(total.unpaid, -10000);
 assert.equal(total.expenses, 5000);
+assert.equal(total.supplier_payments, 20000);
 assert.equal(total.profit, -5000);
 assert.equal(total.cash_earned, -15000);
 assert.deepEqual(dashboardInsight(data, {}, "topNetMargin"), [{ label: "Oil", value: 10000 }]);
@@ -78,8 +80,9 @@ assert.throws(() => validateInventoryReturn(data, { pharmacy_id: "ph1", product_
 assert.equal(inventoryReturnLoss(data, { product_id: "p1", quantity_returned: 2, reason: "expired", purchase_price: 10000 }), 20000);
 assert.equal(inventoryReturnLoss(data, { product_id: "p1", quantity_returned: 2, reason: "restocked", purchase_price: 10000 }), 0);
 assert.equal(cashbook.length, 3);
-assert.equal(cashbook.reduce((total, row) => total + row.cash_in - row.cash_out, 0), -25000);
-assert.equal(cashbook.some((row) => row.type === "Stock capital" && row.cash_out === 50000), true);
+assert.equal(cashbook.reduce((total, row) => total + row.cash_in - row.cash_out, 0), 5000);
+assert.equal(cashbook.some((row) => row.type === "Supplier payment" && row.cash_out === 20000), true);
+assert.equal(cashbook.some((row) => row.type === "Stock capital"), false);
 
 const oldExpenseData = {
   ...data,
@@ -92,6 +95,7 @@ const priorReturnData = {
   inventoryReturns: [...data.inventoryReturns, { id: "r-old", code: "R000", date: "2026-05-26", pharmacy_id: "ph1", product_id: "p1", quantity_returned: 1, reason: "expired", purchase_price: 10000 }],
 };
 assert.equal(stockReportRows(priorReturnData, filters)[0].remaining, 6);
+assert.equal(stockReportRows(priorReturnData, filters)[0].modal, 120000);
 assert.equal(totals(priorReturnData, filters).stock_loss, 20000);
 assert.equal(totals(priorReturnData, filters).profit, -5000);
 
@@ -113,5 +117,28 @@ assert.equal(repricedTotal.profit, -5000);
 assert.equal(repricedTotal.cash_earned, -15000);
 assert.equal(repricedBalance.paid, 30000);
 assert.equal(repricedBalance.balance, -10000);
+
+const monthlyProfitData = {
+  ...repricedData,
+  pharmacies: [...data.pharmacies, { id: "ph2", name: "Apotek lain" }],
+  salesReports: [...data.salesReports, { id: "sr-other", date: "2026-09-10", pharmacy_id: "ph2" }, { id: "sr-void", date: "2026-10-10", pharmacy_id: "ph1", voided_at: "2026-10-11" }],
+  salesItems: [...repricedData.salesItems, { id: "si-other", report_id: "sr-other", product_id: "p1", quantity_sold: 1, purchase_price: 10000, selling_price: 12000 }, { id: "si-void", report_id: "sr-void", product_id: "p1", quantity_sold: 100 }],
+  inventoryReturns: [...data.inventoryReturns, { id: "r-only", date: "2026-08-10", pharmacy_id: "ph1", product_id: "p1", quantity_returned: 1, reason: "expired", purchase_price: 10000 }, { id: "r-void", date: "2026-10-10", pharmacy_id: "ph1", product_id: "p1", quantity_returned: 100, reason: "damaged", voided_at: "2026-10-11" }],
+  expenses: [...data.expenses, { id: "e-only", date: "2026-07-10", amount: 7000 }, { id: "e-sep", date: "2026-09-10", amount: 9000 }, { id: "e-void", date: "2026-10-10", amount: 1000000, voided_at: "2026-10-11" }],
+};
+const monthlyProfit = dashboardInsight(monthlyProfitData, {}, "monthlyProfit");
+assert.deepEqual(monthlyProfit, [
+  { label: "2026-05", value: 10000, omzet: 30000, modal_sold: 20000, stock_loss: 0, expenses: 0 },
+  { label: "2026-06", value: -5000, omzet: 60000, modal_sold: 40000, stock_loss: 20000, expenses: 5000 },
+  { label: "2026-07", value: -7000, omzet: 0, modal_sold: 0, stock_loss: 0, expenses: 7000 },
+  { label: "2026-08", value: -10000, omzet: 0, modal_sold: 0, stock_loss: 10000, expenses: 0 },
+  { label: "2026-09", value: -7000, omzet: 12000, modal_sold: 10000, stock_loss: 0, expenses: 9000 },
+], "Monthly profit must use transaction prices, include cost-only months, and exclude voided documents");
+assert.deepEqual(dashboardInsight(monthlyProfitData, { month: "2026-05" }, "monthlyProfit"), monthlyProfit, "The trend spans activity months independently of the summary period");
+assert.equal(monthlyProfit.reduce((sum, row) => sum + row.value, 0), totals(monthlyProfitData).profit, "Monthly results must reconcile to business profit without subtracting cash payments");
+assert.deepEqual(dashboardInsight(monthlyProfitData, { pharmacyId: "ph1" }, "monthlyProfit").map((row) => [row.label, row.value, row.expenses]), [["2026-05", 10000, 0], ["2026-06", 0, 0], ["2026-08", -10000, 0]], "Pharmacy profit must exclude other pharmacies and unallocated business expenses, and retain zero profit");
+const expenseOnlyData = { expenses: Array.from({ length: 9 }, (_, index) => ({ id: `e-${index}`, date: `2026-${String(index + 1).padStart(2, "0")}-01`, amount: 1000 })) };
+assert.deepEqual(dashboardInsight(expenseOnlyData, {}, "monthlyProfit").map((row) => [row.label, row.value]), ["04", "05", "06", "07", "08", "09"].map((month) => [`2026-${month}`, -1000]), "Show the latest six activity months in chronological order even without sales");
+assert.deepEqual(dashboardInsight({}, {}, "monthlyProfit"), []);
 
 console.log("report tests passed");

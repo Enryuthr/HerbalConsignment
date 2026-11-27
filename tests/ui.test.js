@@ -6,7 +6,7 @@ import { transformSync } from "esbuild";
 // Exercise the real shared form handlers with a deferred save, without a database.
 const source = readFileSync(new URL("../src/main.jsx", import.meta.url), "utf8");
 assert.doesNotMatch(source, /<datalist\b/, "Search suggestions must use the shared combobox, not native datalist UI");
-const component = source.slice(source.indexOf("function FormGrid("), source.indexOf("function useSubmitLock("));
+const component = source.slice(source.indexOf("function FormGrid("), source.indexOf("function Field("));
 const compiled = transformSync(`${component}\nFormGrid;`, { loader: "jsx" }).code;
 const values = [];
 const refs = [];

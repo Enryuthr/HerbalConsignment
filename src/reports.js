@@ -7,14 +7,23 @@ export const emptyData = () => ({
   salesItems: [],
   inventoryReturns: [],
   payments: [],
+  supplierPayments: [],
   expenses: [],
   businessMembers: [],
   businessInvites: [],
   auditLogs: [],
 });
 
-export function today() {
-  return new Date().toISOString().slice(0, 10);
+export const DASHBOARD_INSIGHT_LIMIT = 20;
+
+export function today(date = new Date()) {
+  const parts = new Intl.DateTimeFormat("en", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date);
+  const value = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${value.year}-${value.month}-${value.day}`;
+}
+
+export function paymentResultingBalance(currentBalance, proposedPayment, originalPayment = 0) {
+  return Number(currentBalance || 0) + Number(originalPayment || 0) - Number(proposedPayment || 0);
 }
 
 export function makeCode(prefix, rows) {
@@ -30,13 +39,14 @@ export function normalizeData(data) {
       selling_price: Number(row.selling_price || 0),
     })),
     pharmacies: data.pharmacies || [],
-    deliveryBatches: data.deliveryBatches || [],
+    deliveryBatches: (data.deliveryBatches || []).filter((row) => !row.voided_at),
     deliveryItems: (data.deliveryItems || []).map((row) => ({ ...row, quantity_sent: Number(row.quantity_sent || 0), purchase_price: row.purchase_price == null ? row.purchase_price : Number(row.purchase_price || 0) })),
-    salesReports: data.salesReports || [],
+    salesReports: (data.salesReports || []).filter((row) => !row.voided_at),
     salesItems: (data.salesItems || []).map((row) => ({ ...row, quantity_sold: Number(row.quantity_sold || 0), purchase_price: row.purchase_price == null ? row.purchase_price : Number(row.purchase_price || 0), selling_price: row.selling_price == null ? row.selling_price : Number(row.selling_price || 0) })),
-    inventoryReturns: (data.inventoryReturns || []).map((row) => ({ ...row, quantity_returned: Number(row.quantity_returned || 0), purchase_price: row.purchase_price == null ? row.purchase_price : Number(row.purchase_price || 0) })),
-    payments: (data.payments || []).map((row) => ({ ...row, amount_paid: Number(row.amount_paid || 0) })),
-    expenses: (data.expenses || []).map((row) => ({ ...row, amount: Number(row.amount || 0) })),
+    inventoryReturns: (data.inventoryReturns || []).filter((row) => !row.voided_at).map((row) => ({ ...row, quantity_returned: Number(row.quantity_returned || 0), purchase_price: row.purchase_price == null ? row.purchase_price : Number(row.purchase_price || 0) })),
+    payments: (data.payments || []).filter((row) => !row.voided_at).map((row) => ({ ...row, amount_paid: Number(row.amount_paid || 0) })),
+    supplierPayments: (data.supplierPayments || []).filter((row) => !row.voided_at).map((row) => ({ ...row, amount: Number(row.amount || 0) })),
+    expenses: (data.expenses || []).filter((row) => !row.voided_at).map((row) => ({ ...row, amount: Number(row.amount || 0) })),
     businessMembers: data.businessMembers || [],
     businessInvites: data.businessInvites || [],
     auditLogs: data.auditLogs || [],
@@ -62,6 +72,7 @@ export function pharmacyName(data, id) {
 }
 
 export function dateInRange(date, filters = {}) {
+  if (filters.startDate && filters.endDate && filters.startDate > filters.endDate) return false;
   if (filters.month) return date <= `${filters.month}-31`;
   return (!filters.startDate || date >= filters.startDate) && (!filters.endDate || date <= filters.endDate);
 }
@@ -72,16 +83,16 @@ function dateInSelectedPeriod(date, filters = {}) {
 }
 
 export function deliveries(data) {
-  return data.deliveryItems.map((item) => {
-    const batch = data.deliveryBatches.find((row) => row.id === item.batch_id) || {};
-    return { ...item, date: batch.date, pharmacy_id: batch.pharmacy_id, notes: batch.notes };
+  return data.deliveryItems.flatMap((item) => {
+    const batch = data.deliveryBatches.find((row) => row.id === item.batch_id);
+    return batch ? [{ ...item, date: batch.date, pharmacy_id: batch.pharmacy_id, notes: batch.notes }] : [];
   });
 }
 
 export function sales(data) {
-  return data.salesItems.map((item) => {
-    const report = data.salesReports.find((row) => row.id === item.report_id) || {};
-    return { ...item, date: report.date, pharmacy_id: report.pharmacy_id, notes: report.notes };
+  return data.salesItems.flatMap((item) => {
+    const report = data.salesReports.find((row) => row.id === item.report_id);
+    return report ? [{ ...item, date: report.date, pharmacy_id: report.pharmacy_id, notes: report.notes }] : [];
   });
 }
 
@@ -177,20 +188,20 @@ export function financeCashbookRows(rawData, filters = {}) {
       cash_out: item.amount,
       notes: item.notes,
     })),
-    ...data.deliveryBatches.map((batch) => ({
-      id: `capital-${batch.id}`,
-      date: batch.date,
-      type: "Stock capital",
-      ref: batch.code,
-      party: pharmacyName(data, batch.pharmacy_id),
-      pharmacy_id: batch.pharmacy_id,
+    ...data.supplierPayments.map((item) => ({
+      id: `supplier-${item.id}`,
+      date: item.date,
+      type: "Supplier payment",
+      ref: item.reference || item.code,
+      party: item.supplier,
+      pharmacy_id: "",
       cash_in: 0,
-      cash_out: data.deliveryItems.filter((item) => item.batch_id === batch.id).reduce((total, item) => total + item.quantity_sent * priceFor(data, item, "purchase_price"), 0),
-      notes: batch.notes,
+      cash_out: item.amount,
+      notes: item.notes,
     })),
   ]
     .filter((row) => dateInSelectedPeriod(row.date, filters))
-    .filter((row) => !filters.pharmacyId || row.pharmacy_id === filters.pharmacyId)
+    .filter((row) => !filters.pharmacyId || !row.pharmacy_id || row.pharmacy_id === filters.pharmacyId)
     .sort((a, b) => byDate(a, b) || a.ref.localeCompare(b.ref));
 }
 
@@ -268,6 +279,7 @@ export function monthlyStockReportRows(data, month) {
     const modal = item.quantity_returned * priceFor(data, item, "purchase_price");
     if (item.date < start) {
       row.last_stock -= item.quantity_returned;
+      row.modal -= modal;
       row.modal_remaining -= modal;
     } else {
       row.returned += item.quantity_returned;
@@ -333,7 +345,8 @@ function byDate(a, b) {
   return String(b.date || "").localeCompare(String(a.date || ""));
 }
 
-export function balanceReportRows(data, filters = {}, filterPharmacy = true) {
+export function balanceReportRows(rawData, filters = {}, filterPharmacy = true) {
+  const data = normalizeData(rawData);
   const rows = new Map();
   data.pharmacies.forEach((item) => rows.set(item.id, balanceRow(data, item.id)));
   stockReportRows(data, filters, filterPharmacy).forEach((item) => {
@@ -344,7 +357,7 @@ export function balanceReportRows(data, filters = {}, filterPharmacy = true) {
     row.modal_sold += item.modal_sold;
     row.modal_remaining += item.modal_remaining;
   });
-  sales(normalizeData(data)).filter((item) => dateInRange(item.date, filters)).forEach((item) => {
+  sales(data).filter((item) => dateInRange(item.date, filters)).forEach((item) => {
     getBalanceRow(data, rows, item.pharmacy_id).omzet += saleOmzet(data, item);
   });
   const paidToDate = new Map();
@@ -375,10 +388,16 @@ export function totalExpenses(data, filters = {}) {
   return normalizeData(data).expenses.filter((item) => dateInSelectedPeriod(item.date, filters)).reduce((total, item) => total + item.amount, 0);
 }
 
+export function totalSupplierPayments(data, filters = {}) {
+  return normalizeData(data).supplierPayments.filter((item) => dateInSelectedPeriod(item.date, filters)).reduce((total, item) => total + item.amount, 0);
+}
+
 export function totals(data, filters = {}) {
-  const stockRows = stockReportRows(data, filters, false);
-  const balanceRows = balanceReportRows(data, filters, false);
-  const expenses = totalExpenses(data, filters);
+  const stockRows = stockReportRows(data, filters, true);
+  const balanceRows = balanceReportRows(data, filters, true);
+  const sharedExpenses = totalExpenses(data, filters);
+  const expenses = filters.pharmacyId ? 0 : sharedExpenses;
+  const supplierPayments = totalSupplierPayments(data, filters);
   const stockLoss = sum(stockRows, "stock_loss");
   return {
     sent: sum(stockRows, "sent"),
@@ -395,17 +414,67 @@ export function totals(data, filters = {}) {
     gross_profit: sum(stockRows, "profit"),
     paid: sum(balanceRows, "paid"),
     expenses,
+    unallocated_expenses: sharedExpenses,
+    supplier_payments: supplierPayments,
     profit: sum(stockRows, "profit") - expenses - stockLoss,
     unpaid: sum(balanceRows, "balance"),
     cash_earned: sum(balanceRows, "paid") - sum(stockRows, "modal_sold") - expenses,
   };
 }
 
+export function dashboardOverview(rawData, filters = {}) {
+  const data = normalizeData(rawData);
+  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(filters.month || "") ? filters.month : today().slice(0, 7);
+  const pharmacyId = filters.pharmacyId || "";
+  const selected = { month, pharmacyId };
+  const months = Array.from({ length: 6 }, (_, index) => {
+    const date = new Date(`${month}-01T00:00:00Z`);
+    date.setUTCMonth(date.getUTCMonth() - 5 + index);
+    const key = date.toISOString().slice(0, 7);
+    const t = totals(data, { month: key, pharmacyId });
+    return {
+      ...t, month: key,
+      expenses: pharmacyId ? null : t.expenses,
+      supplier_payments: pharmacyId ? null : t.supplier_payments,
+      cash_out: pharmacyId ? null : t.supplier_payments + t.expenses,
+      net_cash: pharmacyId ? null : t.paid - t.supplier_payments - t.expenses,
+      margin: t.omzet > 0 ? t.profit / t.omzet : null,
+    };
+  });
+  const stockRows = stockReportRows(data, selected);
+  const balances = balanceReportRows(data, selected);
+  const summary = {
+    ...months.at(-1),
+    outstanding: balances.reduce((total, row) => total + Math.max(0, row.balance), 0),
+    credits: balances.reduce((total, row) => total + Math.max(0, -row.balance), 0),
+  };
+  return {
+    month, pharmacyId, months, summary,
+    rankings: {
+      products: dashboardRanking(stockRows, "product_id", (id) => productName(data, id), (row) => row.sold),
+      productProfit: dashboardRanking(stockRows, "product_id", (id) => productName(data, id), (row) => row.profit - row.stock_loss),
+      pharmacies: dashboardRanking(stockRows, "pharmacy_id", (id) => pharmacyName(data, id), (row) => row.omzet),
+      outstanding: dashboardRanking(balances.filter((row) => row.balance > 0), "pharmacy_id", (id) => pharmacyName(data, id), (row) => row.balance),
+      expenses: pharmacyId ? null : dashboardRanking(data.expenses.filter((row) => dateInSelectedPeriod(row.date, selected)), "category", (id) => id || "Lainnya", (row) => row.amount),
+    },
+    lowStock: stockRows.filter((row) => row.remaining > 0 && row.remaining <= 5).sort((a, b) => a.remaining - b.remaining || a.pharmacy.localeCompare(b.pharmacy) || a.product.localeCompare(b.product)),
+    unsoldStock: stockRows.filter((row) => row.remaining > 0 && row.sold === 0).sort((a, b) => b.remaining - a.remaining || a.pharmacy.localeCompare(b.pharmacy) || a.product.localeCompare(b.product)),
+  };
+}
+
+function dashboardRanking(rows, key, label, value) {
+  const grouped = new Map();
+  rows.forEach((row) => grouped.set(row[key], (grouped.get(row[key]) || 0) + value(row)));
+  return [...grouped].filter(([, amount]) => amount !== 0)
+    .map(([id, amount]) => ({ id, label: label(id), value: amount }))
+    .sort((a, b) => b.value - a.value || a.label.localeCompare(b.label) || String(a.id).localeCompare(String(b.id)))
+    .slice(0, DASHBOARD_INSIGHT_LIMIT);
+}
+
 export function dashboardInsight(data, filters = {}, type = "topProducts") {
-  const stockRows = stockReportRows(data, filters, false);
+  const stockRows = stockReportRows(data, filters, true);
   const allSaleRows = sales(normalizeData(data));
-  const saleRows = allSaleRows.filter((item) => dateInRange(item.date, filters));
-  const selectedSaleRows = allSaleRows.filter((item) => dateInSelectedPeriod(item.date, filters));
+  const selectedSaleRows = allSaleRows.filter((item) => dateInSelectedPeriod(item.date, filters)).filter((item) => !filters.pharmacyId || item.pharmacy_id === filters.pharmacyId);
   const insights = {
     topProducts: () => countBy(selectedSaleRows, "product_id", (id) => productName(data, id), "quantity_sold"),
     topNetMargin: () => {
@@ -414,14 +483,15 @@ export function dashboardInsight(data, filters = {}, type = "topProducts") {
         const value = row.profit - row.stock_loss;
         if (value) totals.set(row.product_id, (totals.get(row.product_id) || 0) + value);
       });
-      return [...totals.entries()].sort((a, b) => b[1] - a[1]).slice(0, 15).map(([id, value]) => ({ label: productName(data, id), value }));
+      return [...totals.entries()].sort((a, b) => b[1] - a[1]).slice(0, DASHBOARD_INSIGHT_LIMIT).map(([id, value]) => ({ label: productName(data, id), value }));
     },
-    lowStock: () => stockRows.filter((row) => row.remaining > 0 && row.remaining <= 5).sort((a, b) => a.remaining - b.remaining).slice(0, 15).map((row) => ({ label: `${row.product} (${row.pharmacy})`, value: row.remaining })),
-    topUnpaid: () => balanceReportRows(data, filters, false).filter((row) => row.balance > 0).sort((a, b) => b.balance - a.balance).slice(0, 15).map((row) => ({ label: row.pharmacy, value: row.balance })),
+    lowStock: () => stockRows.filter((row) => row.remaining > 0 && row.remaining <= 5).sort((a, b) => a.remaining - b.remaining).slice(0, DASHBOARD_INSIGHT_LIMIT).map((row) => ({ label: `${row.product} (${row.pharmacy})`, value: row.remaining })),
+    topUnpaid: () => balanceReportRows(data, filters, true).filter((row) => row.balance > 0).sort((a, b) => b.balance - a.balance).slice(0, DASHBOARD_INSIGHT_LIMIT).map((row) => ({ label: row.pharmacy, value: row.balance })),
     monthlyOmzet: () => monthlyOmzetTrend(data),
+    monthlyProfit: () => monthlyProfitTrend(data, filters),
     expenseBreakdown: () => expenseBreakdown(data, filters),
-    bestPharmacy: () => sumBy(saleRows, "pharmacy_id", (id) => pharmacyName(data, id), (row) => saleOmzet(data, row)),
-    slowMoving: () => stockRows.filter((row) => row.remaining > 0 && row.sold === 0).sort((a, b) => b.remaining - a.remaining).slice(0, 15).map((row) => ({ label: `${row.product} (${row.pharmacy})`, value: row.remaining })),
+    bestPharmacy: () => sumBy(selectedSaleRows, "pharmacy_id", (id) => pharmacyName(data, id), (row) => saleOmzet(data, row)),
+    slowMoving: () => stockRows.filter((row) => row.remaining > 0 && row.sold === 0).sort((a, b) => b.remaining - a.remaining).slice(0, DASHBOARD_INSIGHT_LIMIT).map((row) => ({ label: `${row.product} (${row.pharmacy})`, value: row.remaining })),
   };
   return (insights[type] || insights.topProducts)();
 }
@@ -433,7 +503,7 @@ function countBy(rows, key, label, valueKey) {
 function sumBy(rows, key, label, value) {
   const totals = new Map();
   rows.forEach((row) => totals.set(row[key], (totals.get(row[key]) || 0) + value(row)));
-  return [...totals.entries()].sort((a, b) => b[1] - a[1]).slice(0, 15).map(([id, total]) => ({ label: label(id), value: total }));
+  return [...totals.entries()].sort((a, b) => b[1] - a[1]).slice(0, DASHBOARD_INSIGHT_LIMIT).map(([id, total]) => ({ label: label(id), value: total }));
 }
 
 function monthlyOmzetTrend(data) {
@@ -442,9 +512,20 @@ function monthlyOmzetTrend(data) {
   return [...rows.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-6).map(([label, value]) => ({ label, value }));
 }
 
+function monthlyProfitTrend(rawData, filters) {
+  const data = normalizeData(rawData);
+  const activity = [...sales(data), ...data.inventoryReturns, ...(filters.pharmacyId ? [] : data.expenses)]
+    .filter((item) => !filters.pharmacyId || item.pharmacy_id === filters.pharmacyId);
+  const months = [...new Set(activity.map((item) => item.date.slice(0, 7)))].sort().slice(-6);
+  return months.map((label) => {
+    const t = totals(data, { month: label, pharmacyId: filters.pharmacyId });
+    return { label, value: t.profit, omzet: t.omzet, modal_sold: t.modal_sold, stock_loss: t.stock_loss, expenses: t.expenses };
+  });
+}
+
 function expenseBreakdown(data, filters) {
   const rows = new Map();
-  normalizeData(data).expenses.filter((item) => dateInRange(item.date, filters)).forEach((item) => rows.set(item.category, (rows.get(item.category) || 0) + item.amount));
+  normalizeData(data).expenses.filter((item) => dateInSelectedPeriod(item.date, filters)).forEach((item) => rows.set(item.category, (rows.get(item.category) || 0) + item.amount));
   return [...rows.entries()].sort((a, b) => b[1] - a[1]).map(([label, value]) => ({ label, value }));
 }
 

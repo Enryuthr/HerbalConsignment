@@ -1,21 +1,37 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { documentPayload, moneyPayload } from "../src/data.js";
 
-const source = readFileSync(new URL("../src/main.jsx", import.meta.url), "utf8");
-const saveDelivery = source.slice(source.indexOf("async function saveDelivery"), source.indexOf("async function saveSale"));
-const select = source.slice(source.indexOf("async function select(table"), source.indexOf("async function selectOptional"));
-const tableOrders = source.slice(source.indexOf("const TABLE_ORDER_COLUMNS"), source.indexOf("async function select(table"));
-const loadAll = source.slice(source.indexOf("async function loadAll"), source.indexOf("async function acceptBusinessInvites"));
+assert.deepEqual(documentPayload({
+  id: "delivery-1",
+  date: "2026-09-15",
+  pharmacy_id: "pharmacy-1",
+  notes: "Tetap utuh",
+  items: [{ product_id: "product-1", quantity_sent: "3" }],
+}, "business-1", "quantity_sent"), {
+  id: "delivery-1",
+  business_id: "business-1",
+  date: "2026-09-15",
+  pharmacy_id: "pharmacy-1",
+  notes: "Tetap utuh",
+  items: [{ product_id: "product-1", quantity: 3 }],
+});
 
-assert.match(saveDelivery, /if \(!items\.length\) throw new Error\("Tambahkan setidaknya satu produk dengan jumlah lebih dari nol\."\)/);
-assert.ok(saveDelivery.indexOf("if (!items.length)") < saveDelivery.indexOf('upsert("delivery_batches"'));
-for (const [, table] of loadAll.matchAll(/select(?:Optional)?\("([^"]+)"/g)) {
-  assert.match(tableOrders, new RegExp(`\\b${table}:`));
-}
-assert.match(tableOrders, /business_members: "user_id"/);
-assert.match(select, /if \(!idColumn\) throw new Error\(`Urutan halaman untuk \$\{table\} belum tersedia\.`\)/);
-assert.match(select, /\.order\("created_at"\)\.order\(idColumn\)/);
-assert.match(select, /\.range\(from, from \+ pageSize - 1\)/);
-assert.match(select, /rows\.push\(\.\.\.\(data \|\| \[\]\)\)/);
+assert.deepEqual(moneyPayload("supplier_payment", {
+  date: "2026-09-15",
+  amount: "125000",
+  supplier: "Pemasok A",
+  reference: "INV-7",
+  notes: "Transfer",
+}, "business-1"), {
+  id: null,
+  business_id: "business-1",
+  date: "2026-09-15",
+  amount: 125000,
+  pharmacy_id: null,
+  category: "",
+  supplier: "Pemasok A",
+  reference: "INV-7",
+  notes: "Transfer",
+});
 
-console.log("delivery save regression test passed");
+console.log("database payload tests passed");

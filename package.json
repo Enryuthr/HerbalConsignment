@@ -4,7 +4,7 @@
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "test": "node tests/report.test.js && node tests/sales-delete.test.js && node tests/delivery-save.test.js && node tests/inventory-return.test.js && node tests/navigation.test.js && node tests/ui.test.js && node tests/metric-labels.test.js"
+    "test": "node tests/report.test.js && node tests/dashboard.test.js && node tests/csv.test.js && node tests/sales-delete.test.js && node tests/delivery-save.test.js && node tests/inventory-return.test.js && node tests/navigation.test.js && node tests/ui.test.js && node tests/form-draft.test.js && node tests/metric-labels.test.js"
   },
   "dependencies": {
     "@base-ui/react": "^1.8.0",
@@ -16,5 +16,8 @@
     "react-dom": "^19.0.0",
     "tailwindcss": "^4.3.2",
     "vite": "^6.0.7"
+  },
+  "devDependencies": {
+    "csv-parse": "^7.0.2"
   }
 }

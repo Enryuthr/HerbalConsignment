@@ -12910,7 +12910,8 @@ var displayLabels = {
   Deliveries: "Pengiriman",
   Sales: "Penjualan",
   Returns: "Retur",
-  Payments: "Pembayaran",
+  Payments: "Pembayaran pelanggan",
+  SupplierPayments: "Pembayaran pemasok",
   Expenses: "Pengeluaran",
   Finance: "Keuangan",
   Reports: "Laporan",
@@ -12921,7 +12922,8 @@ var displayLabels = {
   Sale: "Penjualan",
   Return: "Retur",
   Expense: "Pengeluaran",
-  "Payment in": "Pembayaran diterima",
+  "Payment in": "Pembayaran pelanggan",
+  "Supplier payment": "Pembayaran pemasok",
   "Stock capital": "Stok dikirim (harga beli)",
   Gasoline: "Bahan bakar",
   Hospitality: "Jamuan",
@@ -12933,6 +12935,7 @@ var displayLabels = {
   create: "Tambah",
   update: "Ubah",
   delete: "Hapus",
+  void: "Batalkan",
   product: "produk",
   pharmacy: "apotek",
   delivery: "pengiriman",
@@ -12941,6 +12944,7 @@ var displayLabels = {
   "inventory return": "retur stok",
   payment: "pembayaran",
   expense: "pengeluaran",
+  "supplier payment": "pembayaran pemasok",
   invite: "undangan",
   record: "catatan",
   date: "Tanggal",
@@ -12986,7 +12990,7 @@ function metricNoteItems(filters = {}, ledger = false) {
     "Laba setelah kerugian & pengeluaran juga dikurangi kerugian stok rusak/kedaluwarsa dan pengeluaran tercatat.",
     "Pembayaran dikurangi HPP & pengeluaran memakai periode pembayaran di atas serta HPP dan pengeluaran periode aktivitas; kerugian stok tidak dikurangkan.",
     "Tagihan atau selisih negatif berarti kelebihan pembayaran pada periode tersebut.",
-    "Nilai stok sebelum penjualan & retur mencakup nilai awal ditambah pengiriman, sebelum penjualan dan retur periode ini; retur sebelumnya belum dikurangkan.",
+    "Nilai stok awal + dikirim memakai harga beli pada transaksi; retur sebelum periode sudah mengurangi nilai stok awal.",
     "Nilai sisa stok (harga jual) memakai harga produk saat ini."
   ];
 }
@@ -13007,7 +13011,7 @@ function exportHeading(key, filters = {}, balance = false) {
     remaining: `Sisa stok (unit; ${stockPeriod})`,
     inventory_value: `Nilai sisa stok (harga jual saat ini, Rp; ${stockPeriod})`,
     omzet: `Pendapatan penjualan (Rp; ${balance ? balancePeriod : activity})`,
-    modal: `Nilai stok sebelum penjualan & retur (Rp; nilai awal + pengiriman; retur sebelumnya belum dikurangkan; ${activity})`,
+    modal: `Nilai stok awal + dikirim (harga beli, Rp; retur sebelumnya sudah dikurangkan; ${activity})`,
     modal_delivered: `Nilai stok dikirim (harga beli, Rp; ${activity})`,
     modal_sold: `Harga pokok penjualan (Rp; ${activity})`,
     modal_remaining: `Nilai sisa stok (harga beli, Rp; ${stockPeriod})`,
@@ -25221,9 +25225,28 @@ var __iconNode20 = [
 ];
 var X = createLucideIcon("x", __iconNode20);
 
+// src/csv.js
+var FORMULA_PREFIX = /^[\t\r ]*[=+\-@]/;
+function csvCell(value) {
+  if (value == null) return "";
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  let text = String(value);
+  if (FORMULA_PREFIX.test(text)) text = `'${text}`;
+  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
+function serializeCsv(rows) {
+  return `\uFEFF${rows.map((row) => row.map(csvCell).join(",")).join("\r\n")}`;
+}
+
 // src/reports.js
-function today() {
-  return (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+var DASHBOARD_INSIGHT_LIMIT = 20;
+function today(date = /* @__PURE__ */ new Date()) {
+  const parts = new Intl.DateTimeFormat("en", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date);
+  const value = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${value.year}-${value.month}-${value.day}`;
+}
+function paymentResultingBalance(currentBalance, proposedPayment, originalPayment = 0) {
+  return Number(currentBalance || 0) + Number(originalPayment || 0) - Number(proposedPayment || 0);
 }
 function makeCode(prefix, rows) {
   const max2 = Math.max(0, ...rows.map((row) => Number(String(row.code || "").match(new RegExp(`^${prefix}(\\d+)$`))?.[1] || 0)));
@@ -25237,13 +25260,14 @@ function normalizeData(data) {
       selling_price: Number(row.selling_price || 0)
     })),
     pharmacies: data.pharmacies || [],
-    deliveryBatches: data.deliveryBatches || [],
+    deliveryBatches: (data.deliveryBatches || []).filter((row) => !row.voided_at),
     deliveryItems: (data.deliveryItems || []).map((row) => ({ ...row, quantity_sent: Number(row.quantity_sent || 0), purchase_price: row.purchase_price == null ? row.purchase_price : Number(row.purchase_price || 0) })),
-    salesReports: data.salesReports || [],
+    salesReports: (data.salesReports || []).filter((row) => !row.voided_at),
     salesItems: (data.salesItems || []).map((row) => ({ ...row, quantity_sold: Number(row.quantity_sold || 0), purchase_price: row.purchase_price == null ? row.purchase_price : Number(row.purchase_price || 0), selling_price: row.selling_price == null ? row.selling_price : Number(row.selling_price || 0) })),
-    inventoryReturns: (data.inventoryReturns || []).map((row) => ({ ...row, quantity_returned: Number(row.quantity_returned || 0), purchase_price: row.purchase_price == null ? row.purchase_price : Number(row.purchase_price || 0) })),
-    payments: (data.payments || []).map((row) => ({ ...row, amount_paid: Number(row.amount_paid || 0) })),
-    expenses: (data.expenses || []).map((row) => ({ ...row, amount: Number(row.amount || 0) })),
+    inventoryReturns: (data.inventoryReturns || []).filter((row) => !row.voided_at).map((row) => ({ ...row, quantity_returned: Number(row.quantity_returned || 0), purchase_price: row.purchase_price == null ? row.purchase_price : Number(row.purchase_price || 0) })),
+    payments: (data.payments || []).filter((row) => !row.voided_at).map((row) => ({ ...row, amount_paid: Number(row.amount_paid || 0) })),
+    supplierPayments: (data.supplierPayments || []).filter((row) => !row.voided_at).map((row) => ({ ...row, amount: Number(row.amount || 0) })),
+    expenses: (data.expenses || []).filter((row) => !row.voided_at).map((row) => ({ ...row, amount: Number(row.amount || 0) })),
     businessMembers: data.businessMembers || [],
     businessInvites: data.businessInvites || [],
     auditLogs: data.auditLogs || []
@@ -25264,6 +25288,7 @@ function pharmacyName(data, id) {
   return item ? item.name : "Apotek dihapus";
 }
 function dateInRange(date, filters = {}) {
+  if (filters.startDate && filters.endDate && filters.startDate > filters.endDate) return false;
   if (filters.month) return date <= `${filters.month}-31`;
   return (!filters.startDate || date >= filters.startDate) && (!filters.endDate || date <= filters.endDate);
 }
@@ -25272,15 +25297,15 @@ function dateInSelectedPeriod(date, filters = {}) {
   return dateInRange(date, filters);
 }
 function deliveries(data) {
-  return data.deliveryItems.map((item) => {
-    const batch = data.deliveryBatches.find((row) => row.id === item.batch_id) || {};
-    return { ...item, date: batch.date, pharmacy_id: batch.pharmacy_id, notes: batch.notes };
+  return data.deliveryItems.flatMap((item) => {
+    const batch = data.deliveryBatches.find((row) => row.id === item.batch_id);
+    return batch ? [{ ...item, date: batch.date, pharmacy_id: batch.pharmacy_id, notes: batch.notes }] : [];
   });
 }
 function sales(data) {
-  return data.salesItems.map((item) => {
-    const report = data.salesReports.find((row) => row.id === item.report_id) || {};
-    return { ...item, date: report.date, pharmacy_id: report.pharmacy_id, notes: report.notes };
+  return data.salesItems.flatMap((item) => {
+    const report = data.salesReports.find((row) => row.id === item.report_id);
+    return report ? [{ ...item, date: report.date, pharmacy_id: report.pharmacy_id, notes: report.notes }] : [];
   });
 }
 function saleOmzet(data, sale) {
@@ -25367,18 +25392,18 @@ function financeCashbookRows(rawData, filters = {}) {
       cash_out: item.amount,
       notes: item.notes
     })),
-    ...data.deliveryBatches.map((batch) => ({
-      id: `capital-${batch.id}`,
-      date: batch.date,
-      type: "Stock capital",
-      ref: batch.code,
-      party: pharmacyName(data, batch.pharmacy_id),
-      pharmacy_id: batch.pharmacy_id,
+    ...data.supplierPayments.map((item) => ({
+      id: `supplier-${item.id}`,
+      date: item.date,
+      type: "Supplier payment",
+      ref: item.reference || item.code,
+      party: item.supplier,
+      pharmacy_id: "",
       cash_in: 0,
-      cash_out: data.deliveryItems.filter((item) => item.batch_id === batch.id).reduce((total, item) => total + item.quantity_sent * priceFor(data, item, "purchase_price"), 0),
-      notes: batch.notes
+      cash_out: item.amount,
+      notes: item.notes
     }))
-  ].filter((row) => dateInSelectedPeriod(row.date, filters)).filter((row) => !filters.pharmacyId || row.pharmacy_id === filters.pharmacyId).sort((a, b) => byDate(a, b) || a.ref.localeCompare(b.ref));
+  ].filter((row) => dateInSelectedPeriod(row.date, filters)).filter((row) => !filters.pharmacyId || !row.pharmacy_id || row.pharmacy_id === filters.pharmacyId).sort((a, b) => byDate(a, b) || a.ref.localeCompare(b.ref));
 }
 function stockReportRows(rawData, filters = {}, filterPharmacy = true) {
   const data = normalizeData(rawData);
@@ -25450,6 +25475,7 @@ function monthlyStockReportRows(data, month) {
     const modal = item.quantity_returned * priceFor(data, item, "purchase_price");
     if (item.date < start) {
       row.last_stock -= item.quantity_returned;
+      row.modal -= modal;
       row.modal_remaining -= modal;
     } else {
       row.returned += item.quantity_returned;
@@ -25495,20 +25521,14 @@ function withMoney(data, row) {
 function availableStock(data, pharmacy_id, product_id) {
   return stockReportRows(data, {}, false).find((row) => row.pharmacy_id === pharmacy_id && row.product_id === product_id)?.remaining || 0;
 }
-function validateInventoryReturn(data, item) {
-  const quantity = Number(item.quantity_returned);
-  if (!Number.isInteger(quantity) || quantity <= 0) throw new Error("Jumlah retur harus berupa bilangan bulat lebih dari nol.");
-  const available = availableStock(data, item.pharmacy_id, item.product_id);
-  if (quantity > available) throw new Error(`Hanya ${available} unit yang tersedia untuk diretur.`);
-  return quantity;
-}
 function priceFor(data, row, key) {
   return row[key] == null ? productById(data, row.product_id)?.[key] || 0 : Number(row[key] || 0);
 }
 function byDate(a, b) {
   return String(b.date || "").localeCompare(String(a.date || ""));
 }
-function balanceReportRows(data, filters = {}, filterPharmacy = true) {
+function balanceReportRows(rawData, filters = {}, filterPharmacy = true) {
+  const data = normalizeData(rawData);
   const rows = /* @__PURE__ */ new Map();
   data.pharmacies.forEach((item) => rows.set(item.id, balanceRow(data, item.id)));
   stockReportRows(data, filters, filterPharmacy).forEach((item) => {
@@ -25519,7 +25539,7 @@ function balanceReportRows(data, filters = {}, filterPharmacy = true) {
     row.modal_sold += item.modal_sold;
     row.modal_remaining += item.modal_remaining;
   });
-  sales(normalizeData(data)).filter((item) => dateInRange(item.date, filters)).forEach((item) => {
+  sales(data).filter((item) => dateInRange(item.date, filters)).forEach((item) => {
     getBalanceRow(data, rows, item.pharmacy_id).omzet += saleOmzet(data, item);
   });
   const paidToDate = /* @__PURE__ */ new Map();
@@ -25542,10 +25562,15 @@ function getBalanceRow(data, rows, pharmacy_id) {
 function totalExpenses(data, filters = {}) {
   return normalizeData(data).expenses.filter((item) => dateInSelectedPeriod(item.date, filters)).reduce((total, item) => total + item.amount, 0);
 }
+function totalSupplierPayments(data, filters = {}) {
+  return normalizeData(data).supplierPayments.filter((item) => dateInSelectedPeriod(item.date, filters)).reduce((total, item) => total + item.amount, 0);
+}
 function totals(data, filters = {}) {
-  const stockRows = stockReportRows(data, filters, false);
-  const balanceRows = balanceReportRows(data, filters, false);
-  const expenses = totalExpenses(data, filters);
+  const stockRows = stockReportRows(data, filters, true);
+  const balanceRows = balanceReportRows(data, filters, true);
+  const sharedExpenses = totalExpenses(data, filters);
+  const expenses = filters.pharmacyId ? 0 : sharedExpenses;
+  const supplierPayments = totalSupplierPayments(data, filters);
   const stockLoss = sum(stockRows, "stock_loss");
   return {
     sent: sum(stockRows, "sent"),
@@ -25562,16 +25587,17 @@ function totals(data, filters = {}) {
     gross_profit: sum(stockRows, "profit"),
     paid: sum(balanceRows, "paid"),
     expenses,
+    unallocated_expenses: sharedExpenses,
+    supplier_payments: supplierPayments,
     profit: sum(stockRows, "profit") - expenses - stockLoss,
     unpaid: sum(balanceRows, "balance"),
     cash_earned: sum(balanceRows, "paid") - sum(stockRows, "modal_sold") - expenses
   };
 }
 function dashboardInsight(data, filters = {}, type = "topProducts") {
-  const stockRows = stockReportRows(data, filters, false);
+  const stockRows = stockReportRows(data, filters, true);
   const allSaleRows = sales(normalizeData(data));
-  const saleRows = allSaleRows.filter((item) => dateInRange(item.date, filters));
-  const selectedSaleRows = allSaleRows.filter((item) => dateInSelectedPeriod(item.date, filters));
+  const selectedSaleRows = allSaleRows.filter((item) => dateInSelectedPeriod(item.date, filters)).filter((item) => !filters.pharmacyId || item.pharmacy_id === filters.pharmacyId);
   const insights = {
     topProducts: () => countBy(selectedSaleRows, "product_id", (id) => productName(data, id), "quantity_sold"),
     topNetMargin: () => {
@@ -25580,14 +25606,14 @@ function dashboardInsight(data, filters = {}, type = "topProducts") {
         const value = row.profit - row.stock_loss;
         if (value) totals2.set(row.product_id, (totals2.get(row.product_id) || 0) + value);
       });
-      return [...totals2.entries()].sort((a, b) => b[1] - a[1]).slice(0, 15).map(([id, value]) => ({ label: productName(data, id), value }));
+      return [...totals2.entries()].sort((a, b) => b[1] - a[1]).slice(0, DASHBOARD_INSIGHT_LIMIT).map(([id, value]) => ({ label: productName(data, id), value }));
     },
-    lowStock: () => stockRows.filter((row) => row.remaining > 0 && row.remaining <= 5).sort((a, b) => a.remaining - b.remaining).slice(0, 15).map((row) => ({ label: `${row.product} (${row.pharmacy})`, value: row.remaining })),
-    topUnpaid: () => balanceReportRows(data, filters, false).filter((row) => row.balance > 0).sort((a, b) => b.balance - a.balance).slice(0, 15).map((row) => ({ label: row.pharmacy, value: row.balance })),
+    lowStock: () => stockRows.filter((row) => row.remaining > 0 && row.remaining <= 5).sort((a, b) => a.remaining - b.remaining).slice(0, DASHBOARD_INSIGHT_LIMIT).map((row) => ({ label: `${row.product} (${row.pharmacy})`, value: row.remaining })),
+    topUnpaid: () => balanceReportRows(data, filters, true).filter((row) => row.balance > 0).sort((a, b) => b.balance - a.balance).slice(0, DASHBOARD_INSIGHT_LIMIT).map((row) => ({ label: row.pharmacy, value: row.balance })),
     monthlyOmzet: () => monthlyOmzetTrend(data),
     expenseBreakdown: () => expenseBreakdown(data, filters),
-    bestPharmacy: () => sumBy(saleRows, "pharmacy_id", (id) => pharmacyName(data, id), (row) => saleOmzet(data, row)),
-    slowMoving: () => stockRows.filter((row) => row.remaining > 0 && row.sold === 0).sort((a, b) => b.remaining - a.remaining).slice(0, 15).map((row) => ({ label: `${row.product} (${row.pharmacy})`, value: row.remaining }))
+    bestPharmacy: () => sumBy(selectedSaleRows, "pharmacy_id", (id) => pharmacyName(data, id), (row) => saleOmzet(data, row)),
+    slowMoving: () => stockRows.filter((row) => row.remaining > 0 && row.sold === 0).sort((a, b) => b.remaining - a.remaining).slice(0, DASHBOARD_INSIGHT_LIMIT).map((row) => ({ label: `${row.product} (${row.pharmacy})`, value: row.remaining }))
   };
   return (insights[type] || insights.topProducts)();
 }
@@ -25597,7 +25623,7 @@ function countBy(rows, key, label, valueKey) {
 function sumBy(rows, key, label, value) {
   const totals2 = /* @__PURE__ */ new Map();
   rows.forEach((row) => totals2.set(row[key], (totals2.get(row[key]) || 0) + value(row)));
-  return [...totals2.entries()].sort((a, b) => b[1] - a[1]).slice(0, 15).map(([id, total]) => ({ label: label(id), value: total }));
+  return [...totals2.entries()].sort((a, b) => b[1] - a[1]).slice(0, DASHBOARD_INSIGHT_LIMIT).map(([id, total]) => ({ label: label(id), value: total }));
 }
 function monthlyOmzetTrend(data) {
   const rows = /* @__PURE__ */ new Map();
@@ -25606,7 +25632,7 @@ function monthlyOmzetTrend(data) {
 }
 function expenseBreakdown(data, filters) {
   const rows = /* @__PURE__ */ new Map();
-  normalizeData(data).expenses.filter((item) => dateInRange(item.date, filters)).forEach((item) => rows.set(item.category, (rows.get(item.category) || 0) + item.amount));
+  normalizeData(data).expenses.filter((item) => dateInSelectedPeriod(item.date, filters)).forEach((item) => rows.set(item.category, (rows.get(item.category) || 0) + item.amount));
   return [...rows.entries()].sort((a, b) => b[1] - a[1]).map(([label, value]) => ({ label, value }));
 }
 function sum(rows, key) {
@@ -25631,15 +25657,27 @@ function PharmacyDetail({ data, pharmacyId, openQuick, Table: Table2, Metric: Me
 // <stdin>
 var supabase = { auth: { signOut: async () => {
 } } };
+var previewWrite = async () => ({ ok: false, error: new Error("Pratinjau saja") });
+var deleteMasterRecord = previewWrite;
+var saveDelivery = previewWrite;
+var saveInventoryReturn = previewWrite;
+var saveMasterRecord = previewWrite;
+var saveMoneyRecord = previewWrite;
+var saveSale = previewWrite;
+var voidDocument = previewWrite;
 var digitsOnly = (value) => String(value ?? "").replace(/\D/g, "");
+var newRequestId = () => globalThis.crypto?.randomUUID?.() || "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (char) => {
+  const value = Math.random() * 16 | 0;
+  return (char === "x" ? value : value & 3 | 8).toString(16);
+});
 var money2 = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
 var numbers = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 });
-var ownerTabs = ["Dashboard", "Products", "Pharmacies", "Inventory", "Movements", "Deliveries", "Sales", "Returns", "Payments", "Expenses", "Finance", "Reports", "Team", "Audit"];
+var ownerTabs = ["Dashboard", "Products", "Pharmacies", "Inventory", "Movements", "Deliveries", "Sales", "Returns", "Payments", "SupplierPayments", "Expenses", "Finance", "Reports", "Team", "Audit"];
 var navGroups = [
   { label: "Ringkasan", tabs: ["Dashboard"] },
   { label: "Data utama", tabs: ["Products", "Pharmacies"] },
   { label: "Transaksi", tabs: ["Inventory", "Movements", "Deliveries", "Sales", "Returns"] },
-  { label: "Finance", tabs: ["Payments", "Expenses", "Finance", "Reports"] },
+  { label: "Finance", tabs: ["Payments", "SupplierPayments", "Expenses", "Finance", "Reports"] },
   { label: "Administrasi", tabs: ["Team", "Audit"] }
 ];
 var tabIcons = {
@@ -25652,6 +25690,7 @@ var tabIcons = {
   Sales: CircleDollarSign,
   Returns: Package,
   Payments: WalletCards,
+  SupplierPayments: WalletCards,
   Expenses: ReceiptText,
   Finance: WalletCards,
   Reports: ChartColumn,
@@ -25671,8 +25710,13 @@ var insightLabels = {
 var insightOptions = Object.entries(insightLabels).map(([id, name]) => ({ id, name }));
 var movementTypeOptions = [{ id: "all", name: "Semua mutasi" }, ...["Delivery", "Sale", "Return"].map((name) => ({ id: name, name: displayName(name) }))];
 var inventoryReturnReasonOptions = [{ id: "damaged", name: "Rusak" }, { id: "expired", name: "Kedaluwarsa" }];
+var inventoryStatusOptions = [{ id: "all", name: "Semua status" }, { id: "empty", name: "Habis" }, { id: "low", name: "Menipis" }, { id: "available", name: "Tersedia" }];
+var inventorySortOptions = [{ id: "lowest", name: "Jumlah terendah" }, { id: "highest", name: "Jumlah tertinggi" }];
 var expenseCategoryOptions = ["Gasoline", "Hospitality", "Food & Drink"].map((name) => ({ id: name, name: displayName(name) }));
 var teamRoleOptions = [{ id: "salesperson", name: "Staf penjualan" }, { id: "owner", name: "Pemilik" }];
+var TabPage = import_react7.default.memo(function TabPage2({ active, children }) {
+  return /* @__PURE__ */ import_react7.default.createElement("section", { className: "tab-page", hidden: !active }, children);
+}, (previous, next) => !previous.active && !next.active);
 function AppSidebar({ user, tabs, activeTab, setActiveTab }) {
   const [menuOpen, setMenuOpen] = (0, import_react7.useState)(false);
   function navigate(tab) {
@@ -25711,6 +25755,11 @@ function MetricNotes({ filters, ledger = false }) {
 function Dashboard({ data, filters, setFilters, insight, setInsight, openQuick, openPharmacy }) {
   const t = totals(data, filters);
   const rows = dashboardInsight(data, filters, insight);
+  const stockRows = stockReportRows(data, filters, true);
+  const attention = [
+    { label: "Stok menipis", tone: "low", rows: stockRows.filter((row) => row.remaining > 0 && row.remaining <= 5).sort((a, b) => a.remaining - b.remaining), value: (row) => `${numbers.format(row.remaining)} unit` },
+    { label: "Tagihan terbesar", tone: "unpaid", rows: balanceReportRows(data, filters, true).filter((row) => row.balance > 0).sort((a, b) => b.balance - a.balance), value: (row) => money2.format(row.balance) }
+  ];
   const max2 = Math.max(1, ...rows.map((row) => Math.abs(row.value)));
   const metricGroups = [
     {
@@ -25728,14 +25777,15 @@ function Dashboard({ data, filters, setFilters, insight, setInsight, openQuick, 
     {
       className: "metric-profit",
       label: "Laba",
-      primaryLabel: "Laba setelah kerugian & pengeluaran (Rp)",
+      primaryLabel: filters.pharmacyId ? "Laba setelah kerugian stok, belum dialokasikan pengeluaran (Rp)" : "Laba setelah kerugian & pengeluaran (Rp)",
       value: money2.format(t.profit),
       icon: ChartColumn,
       tone: Number(t.profit) < 0 ? "red" : "green",
       details: [
         { label: "Laba penjualan (Rp)", value: money2.format(t.gross_profit), tone: "green" },
-        { label: "Pengeluaran", value: money2.format(t.expenses), tone: "red" },
-        { label: "Pembayaran dikurangi HPP & pengeluaran (Rp)", value: money2.format(t.cash_earned), tone: "green" }
+        { label: filters.pharmacyId ? "Pengeluaran dialokasikan" : "Pengeluaran", value: money2.format(t.expenses), tone: "red" },
+        ...filters.pharmacyId ? [{ label: "Pengeluaran bersama tidak dialokasikan", value: money2.format(t.unallocated_expenses), tone: "amber" }] : [],
+        { label: filters.pharmacyId ? "Pembayaran dikurangi HPP, sebelum pengeluaran bersama (Rp)" : "Pembayaran dikurangi HPP & pengeluaran (Rp)", value: money2.format(t.cash_earned), tone: "green" }
       ]
     },
     {
@@ -25770,7 +25820,7 @@ function Dashboard({ data, filters, setFilters, insight, setInsight, openQuick, 
       ]
     }
   ];
-  return /* @__PURE__ */ import_react7.default.createElement(import_react7.default.Fragment, null, /* @__PURE__ */ import_react7.default.createElement("section", { className: "dashboard-hero" }, /* @__PURE__ */ import_react7.default.createElement("div", { className: "dashboard-copy" }, /* @__PURE__ */ import_react7.default.createElement("span", { className: "eyebrow" }, "Kinerja usaha"), /* @__PURE__ */ import_react7.default.createElement("h3", null, "Ringkasan ", filters.month || "seluruh periode")), /* @__PURE__ */ import_react7.default.createElement(MonthFilter, { filters, setFilters })), /* @__PURE__ */ import_react7.default.createElement("div", { className: "workspace-actions", "aria-label": "Catat transaksi" }, /* @__PURE__ */ import_react7.default.createElement("button", { onClick: () => openQuick("Sales") }, /* @__PURE__ */ import_react7.default.createElement(Plus, null), "Catat penjualan"), /* @__PURE__ */ import_react7.default.createElement("button", { className: "secondary", onClick: () => openQuick("Deliveries") }, /* @__PURE__ */ import_react7.default.createElement(Truck, null), "Pengiriman"), /* @__PURE__ */ import_react7.default.createElement("button", { className: "secondary", onClick: () => openQuick("Payments") }, /* @__PURE__ */ import_react7.default.createElement(WalletCards, null), "Pembayaran"), /* @__PURE__ */ import_react7.default.createElement("button", { className: "secondary", onClick: () => openQuick("Returns") }, /* @__PURE__ */ import_react7.default.createElement(Package, null), "Retur")), /* @__PURE__ */ import_react7.default.createElement(MetricNotes, { filters }), /* @__PURE__ */ import_react7.default.createElement("section", { className: "dashboard-layout" }, metricGroups.map((card) => /* @__PURE__ */ import_react7.default.createElement(Metric, { key: card.label, className: card.className, ...card })), /* @__PURE__ */ import_react7.default.createElement("section", { className: "panel insight-panel" }, /* @__PURE__ */ import_react7.default.createElement("div", { className: "section-head" }, /* @__PURE__ */ import_react7.default.createElement("div", null, /* @__PURE__ */ import_react7.default.createElement("span", { className: "eyebrow" }, "Analisis"), /* @__PURE__ */ import_react7.default.createElement("h3", null, insightLabels[insight])), /* @__PURE__ */ import_react7.default.createElement(Lookup, { label: "Analisis ringkasan", showLabel: false, className: "compact-lookup", value: insight, set: setInsight, options: insightOptions })), /* @__PURE__ */ import_react7.default.createElement("p", { className: "muted" }, insight === "monthlyOmzet" ? "Enam bulan terakhir yang memiliki penjualan; tidak mengikuti pilihan periode." : insight === "topProducts" && filters.month ? `Penjualan produk pada ${filters.month}.` : ["bestPharmacy", "expenseBreakdown", "topUnpaid"].includes(insight) && filters.month ? `Seluruh catatan sampai ${filters.month}.` : `Periode: ${reportPeriod(filters)}. Stok merupakan saldo akhir periode; jika memakai rentang tanggal, hanya mutasi dalam rentang tersebut yang dihitung.`), insight === "topNetMargin" && /* @__PURE__ */ import_react7.default.createElement("p", { className: "muted" }, "Pendapatan penjualan dikurangi harga pokok penjualan dan kerugian stok rusak/kedaluwarsa. Belum dikurangi pengeluaran usaha bersama."), /* @__PURE__ */ import_react7.default.createElement("div", { className: "bars" }, rows.length ? rows.map((row) => /* @__PURE__ */ import_react7.default.createElement("div", { className: "bar-row", key: row.label }, /* @__PURE__ */ import_react7.default.createElement("span", null, insight === "expenseBreakdown" ? displayName(row.label) : row.label), /* @__PURE__ */ import_react7.default.createElement("div", { className: "bar-track" }, /* @__PURE__ */ import_react7.default.createElement("div", { style: { width: `${Math.abs(row.value) / max2 * 100}%`, background: row.value < 0 ? "var(--brand)" : void 0 } })), /* @__PURE__ */ import_react7.default.createElement("strong", null, insight.includes("Unpaid") || ["topNetMargin", "topUnpaid", "monthlyOmzet", "expenseBreakdown", "bestPharmacy"].includes(insight) ? money2.format(row.value) : numbers.format(row.value)))) : /* @__PURE__ */ import_react7.default.createElement("p", { className: "empty-state" }, "Tidak ada transaksi pada periode ini. Pilih bulan lain atau catat transaksi.")))));
+  return /* @__PURE__ */ import_react7.default.createElement(import_react7.default.Fragment, null, /* @__PURE__ */ import_react7.default.createElement("section", { className: "dashboard-hero" }, /* @__PURE__ */ import_react7.default.createElement("div", { className: "dashboard-copy" }, /* @__PURE__ */ import_react7.default.createElement("span", { className: "eyebrow" }, "Kinerja usaha"), /* @__PURE__ */ import_react7.default.createElement("h3", null, "Ringkasan ", filters.month || "seluruh periode")), /* @__PURE__ */ import_react7.default.createElement("div", { className: "dashboard-filters" }, /* @__PURE__ */ import_react7.default.createElement(MonthFilter, { filters, setFilters }), /* @__PURE__ */ import_react7.default.createElement(Lookup, { label: "Apotek", showLabel: false, className: "compact-lookup", value: filters.pharmacyId, set: (pharmacyId) => setFilters({ ...filters, pharmacyId }), options: data.pharmacies, placeholder: "Semua apotek" }))), /* @__PURE__ */ import_react7.default.createElement("div", { className: "workspace-actions", "aria-label": "Catat transaksi" }, /* @__PURE__ */ import_react7.default.createElement("button", { onClick: () => openQuick("Sales") }, /* @__PURE__ */ import_react7.default.createElement(Plus, null), "Catat penjualan"), /* @__PURE__ */ import_react7.default.createElement("button", { className: "secondary", onClick: () => openQuick("Deliveries") }, /* @__PURE__ */ import_react7.default.createElement(Truck, null), "Pengiriman"), /* @__PURE__ */ import_react7.default.createElement("button", { className: "secondary", onClick: () => openQuick("Payments") }, /* @__PURE__ */ import_react7.default.createElement(WalletCards, null), "Pembayaran"), /* @__PURE__ */ import_react7.default.createElement("button", { className: "secondary", onClick: () => openQuick("Returns") }, /* @__PURE__ */ import_react7.default.createElement(Package, null), "Retur")), /* @__PURE__ */ import_react7.default.createElement(MetricNotes, { filters }), /* @__PURE__ */ import_react7.default.createElement("section", { className: "panel attention-panel", "aria-labelledby": "attention-title" }, /* @__PURE__ */ import_react7.default.createElement("div", { className: "section-head" }, /* @__PURE__ */ import_react7.default.createElement("div", null, /* @__PURE__ */ import_react7.default.createElement("span", { className: "eyebrow" }, "Tindak lanjut"), /* @__PURE__ */ import_react7.default.createElement("h3", { id: "attention-title" }, "Perlu perhatian"))), /* @__PURE__ */ import_react7.default.createElement("div", { className: "attention-grid" }, attention.map((group) => /* @__PURE__ */ import_react7.default.createElement("section", { key: group.label, className: `attention-group ${group.tone}` }, /* @__PURE__ */ import_react7.default.createElement("h4", null, group.label, /* @__PURE__ */ import_react7.default.createElement("span", null, numbers.format(group.rows.length))), group.rows.length ? /* @__PURE__ */ import_react7.default.createElement("ul", null, group.rows.slice(0, 3).map((row) => /* @__PURE__ */ import_react7.default.createElement("li", { key: `${group.label}-${row.pharmacy_id}-${row.product_id || "balance"}` }, /* @__PURE__ */ import_react7.default.createElement("button", { type: "button", onClick: () => openPharmacy(row.pharmacy_id) }, /* @__PURE__ */ import_react7.default.createElement("span", null, /* @__PURE__ */ import_react7.default.createElement("strong", null, row.product || row.pharmacy), row.product && /* @__PURE__ */ import_react7.default.createElement("small", null, row.pharmacy)), /* @__PURE__ */ import_react7.default.createElement("b", null, group.value(row)))))) : /* @__PURE__ */ import_react7.default.createElement("p", null, "Tidak ada catatan."))))), /* @__PURE__ */ import_react7.default.createElement("section", { className: "dashboard-layout" }, metricGroups.slice(0, 3).map((card) => /* @__PURE__ */ import_react7.default.createElement(Metric, { key: card.label, className: card.className, ...card })), /* @__PURE__ */ import_react7.default.createElement("section", { className: "panel insight-panel" }, /* @__PURE__ */ import_react7.default.createElement("div", { className: "section-head" }, /* @__PURE__ */ import_react7.default.createElement("div", null, /* @__PURE__ */ import_react7.default.createElement("span", { className: "eyebrow" }, "Analisis"), /* @__PURE__ */ import_react7.default.createElement("h3", null, insightLabels[insight])), /* @__PURE__ */ import_react7.default.createElement(Lookup, { label: "Analisis ringkasan", showLabel: false, className: "compact-lookup", value: insight, set: setInsight, options: insightOptions })), /* @__PURE__ */ import_react7.default.createElement("p", { className: "muted" }, insight === "monthlyOmzet" ? "Enam bulan terakhir yang memiliki penjualan; tidak mengikuti pilihan periode." : insight === "topProducts" && filters.month ? `Penjualan produk pada ${filters.month}.` : ["bestPharmacy", "expenseBreakdown"].includes(insight) && filters.month ? `Aktivitas pada ${filters.month}.` : insight === "topUnpaid" && filters.month ? `Saldo tagihan sampai akhir ${filters.month}.` : `Periode: ${reportPeriod(filters)}. Stok dan tagihan merupakan saldo akhir periode; aktivitas lain hanya mencakup periode pilihan.`), insight === "topNetMargin" && /* @__PURE__ */ import_react7.default.createElement("p", { className: "muted" }, "Pendapatan penjualan dikurangi harga pokok penjualan dan kerugian stok rusak/kedaluwarsa. Belum dikurangi pengeluaran usaha bersama."), insight === "expenseBreakdown" && filters.pharmacyId && /* @__PURE__ */ import_react7.default.createElement("p", { className: "muted" }, "Pengeluaran tidak dialokasikan ke apotek; rincian ini tetap mencakup seluruh usaha pada periode pilihan."), /* @__PURE__ */ import_react7.default.createElement("div", { className: "bars" }, rows.length ? rows.map((row) => /* @__PURE__ */ import_react7.default.createElement("div", { className: "bar-row", key: row.label }, /* @__PURE__ */ import_react7.default.createElement("span", null, insight === "expenseBreakdown" ? displayName(row.label) : row.label), /* @__PURE__ */ import_react7.default.createElement("div", { className: "bar-track" }, /* @__PURE__ */ import_react7.default.createElement("div", { style: { width: `${Math.abs(row.value) / max2 * 100}%`, background: row.value < 0 ? "var(--brand)" : void 0 } })), /* @__PURE__ */ import_react7.default.createElement("strong", null, insight.includes("Unpaid") || ["topNetMargin", "topUnpaid", "monthlyOmzet", "expenseBreakdown", "bestPharmacy"].includes(insight) ? money2.format(row.value) : numbers.format(row.value)))) : /* @__PURE__ */ import_react7.default.createElement("p", { className: "empty-state" }, "Tidak ada transaksi pada periode ini. Pilih bulan lain atau catat transaksi.")))), /* @__PURE__ */ import_react7.default.createElement("details", { className: "panel secondary-metrics" }, /* @__PURE__ */ import_react7.default.createElement("summary", null, "Rincian biaya dan nilai stok"), /* @__PURE__ */ import_react7.default.createElement("section", { className: "cards" }, metricGroups.slice(3).map((card) => /* @__PURE__ */ import_react7.default.createElement(Metric, { key: card.label, ...card })))));
 }
 function Products({ data, run, userId, businessId }) {
   const [query, setQuery] = (0, import_react7.useState)("");
@@ -25779,7 +25829,6 @@ function Products({ data, run, userId, businessId }) {
   const rows = data.products.filter((row) => includes(row, query)).sort(byCode);
   function closeForm() {
     setFormOpen(false);
-    setEdit(null);
   }
   function openForm(row = null) {
     setEdit(row);
@@ -25798,7 +25847,7 @@ function Products({ data, run, userId, businessId }) {
       query,
       setQuery,
       searchOptions: data.products.flatMap((row) => [row.name, row.supplier_name, row.code]),
-      form: /* @__PURE__ */ import_react7.default.createElement(ProductForm, { data, edit, clear: closeForm, onSave: (item) => run(() => saveProduct(item, userId, businessId), "Produk tersimpan.") }),
+      form: /* @__PURE__ */ import_react7.default.createElement(ProductForm, { data, edit, clear: closeForm, onSave: (item) => run(() => saveMasterRecord("product", item, businessId), "Produk tersimpan.") }),
       table: /* @__PURE__ */ import_react7.default.createElement(Table, { headers: ["Kode", "Produk", "Pemasok", "Harga beli (Rp/unit)", "Harga jual (Rp/unit)", "Catatan", "Tindakan"], rows, render: (row) => [
         row.code,
         row.name,
@@ -25806,20 +25855,23 @@ function Products({ data, run, userId, businessId }) {
         money2.format(row.purchase_price),
         money2.format(row.selling_price),
         row.notes,
-        /* @__PURE__ */ import_react7.default.createElement(RowActions, { name: row.name || row.code || saleCode(data, row) || "catatan", onEdit: () => openForm(row), onDelete: () => run(() => removeProduct(row, businessId, userId), "Produk dihapus.") })
+        /* @__PURE__ */ import_react7.default.createElement(RowActions, { name: row.name || row.code || "catatan", onEdit: () => openForm(row), onDelete: () => removeMaster("product", row, run) })
       ] })
     }
   );
 }
 function ProductForm({ data, edit, clear, onSave }) {
   const [form, setForm] = (0, import_react7.useState)(blankProduct(data));
-  const [saving, submit] = useSubmitLock();
-  (0, import_react7.useEffect)(() => setForm(edit || blankProduct(data)), [edit, data.products.length]);
+  (0, import_react7.useEffect)(() => setForm(edit ? { ...edit, request_id: newRequestId() } : blankProduct(data)), [edit, data.products.length]);
   function cancel() {
     setForm(blankProduct(data));
     clear?.();
   }
-  return /* @__PURE__ */ import_react7.default.createElement(FormGrid, { onSubmit: () => submit(() => onSave(form), cancel) }, /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Nama produk", value: form.name, set: (name) => setForm({ ...form, name }), required: true }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Pemasok", value: form.supplier_name, set: (supplier_name) => setForm({ ...form, supplier_name }) }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Harga beli (Rp/unit)", type: "number", value: form.purchase_price, set: (purchase_price) => setForm({ ...form, purchase_price }), required: true }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Harga jual (Rp/unit)", type: "number", value: form.selling_price, set: (selling_price) => setForm({ ...form, selling_price }), required: true }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Catatan", value: form.notes, set: (notes) => setForm({ ...form, notes }), wide: true, textarea: true }), /* @__PURE__ */ import_react7.default.createElement(Actions, { editing: Boolean(edit), clear: cancel, disabled: saving }));
+  return /* @__PURE__ */ import_react7.default.createElement(FormGrid, { onSubmit: async () => {
+    const result = await onSave(form);
+    if (result?.ok) cancel();
+    return result;
+  } }, /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Nama produk", value: form.name, set: (name) => setForm({ ...form, name }), required: true }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Pemasok", value: form.supplier_name, set: (supplier_name) => setForm({ ...form, supplier_name }) }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Harga beli (Rp/unit)", type: "number", value: form.purchase_price, set: (purchase_price) => setForm({ ...form, purchase_price }), required: true }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Harga jual (Rp/unit)", type: "number", value: form.selling_price, set: (selling_price) => setForm({ ...form, selling_price }), required: true }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Catatan", value: form.notes, set: (notes) => setForm({ ...form, notes }), wide: true, textarea: true }), /* @__PURE__ */ import_react7.default.createElement(Actions, { editing: Boolean(edit), clear: cancel }));
 }
 function Pharmacies({ data, run, userId, businessId, openPharmacy }) {
   const [query, setQuery] = (0, import_react7.useState)("");
@@ -25831,7 +25883,6 @@ function Pharmacies({ data, run, userId, businessId, openPharmacy }) {
   stockReportRows(data, {}, false).forEach((row) => stock.set(row.pharmacy_id, (stock.get(row.pharmacy_id) || 0) + row.remaining));
   function closeForm() {
     setFormOpen(false);
-    setEdit(null);
   }
   function openForm(row = null) {
     setEdit(row);
@@ -25850,41 +25901,41 @@ function Pharmacies({ data, run, userId, businessId, openPharmacy }) {
       query,
       setQuery,
       searchOptions: data.pharmacies.flatMap((row) => [row.name, row.contact_person, row.phone_number, row.code]),
-      form: /* @__PURE__ */ import_react7.default.createElement(PharmacyForm, { data, edit, clear: closeForm, onSave: (item) => run(() => savePharmacy(item, userId, businessId), "Apotek tersimpan.") }),
+      form: /* @__PURE__ */ import_react7.default.createElement(PharmacyForm, { data, edit, clear: closeForm, onSave: (item) => run(() => saveMasterRecord("pharmacy", item, businessId), "Apotek tersimpan.") }),
       table: /* @__PURE__ */ import_react7.default.createElement(import_react7.default.Fragment, null, /* @__PURE__ */ import_react7.default.createElement("p", { className: "muted" }, "Seluruh transaksi tercatat. Sisa tagihan positif berarti belum dibayar; negatif berarti kelebihan pembayaran."), /* @__PURE__ */ import_react7.default.createElement(Table, { headers: ["Kode", "Apotek", "Sisa stok (unit)", "Sisa tagihan (Rp)", "Tindakan"], rows, render: (row) => [
         row.code,
         /* @__PURE__ */ import_react7.default.createElement("button", { className: "text-link", onClick: () => openPharmacy(row.id) }, row.name),
         stock.get(row.id) || 0,
         money2.format(balances.get(row.id)?.balance || 0),
-        /* @__PURE__ */ import_react7.default.createElement(RowActions, { name: row.name, onEdit: () => openForm(row), onDelete: () => run(() => removePharmacy(row, businessId, userId), "Apotek dihapus.") })
+        /* @__PURE__ */ import_react7.default.createElement(RowActions, { name: row.name, onEdit: () => openForm(row), onDelete: () => removeMaster("pharmacy", row, run) })
       ] }))
     }
   );
 }
 function PharmacyForm({ data, edit, clear, onSave }) {
   const [form, setForm] = (0, import_react7.useState)(blankPharmacy(data));
-  const [saving, submit] = useSubmitLock();
-  (0, import_react7.useEffect)(() => setForm(edit || blankPharmacy(data)), [edit, data.pharmacies.length]);
+  (0, import_react7.useEffect)(() => setForm(edit ? { ...edit, request_id: newRequestId() } : blankPharmacy(data)), [edit, data.pharmacies.length]);
   function cancel() {
     setForm(blankPharmacy(data));
     clear?.();
   }
-  return /* @__PURE__ */ import_react7.default.createElement(FormGrid, { onSubmit: () => submit(() => onSave(form), cancel) }, /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Nama apotek", value: form.name, set: (name) => setForm({ ...form, name }), required: true }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Nama kontak", value: form.contact_person, set: (contact_person) => setForm({ ...form, contact_person }) }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Nomor telepon", value: form.phone_number, set: (phone_number) => setForm({ ...form, phone_number }) }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Alamat", value: form.address, set: (address) => setForm({ ...form, address }), wide: true, textarea: true }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Catatan", value: form.notes, set: (notes) => setForm({ ...form, notes }), wide: true, textarea: true }), /* @__PURE__ */ import_react7.default.createElement(Actions, { editing: Boolean(edit), clear: cancel, disabled: saving }));
+  return /* @__PURE__ */ import_react7.default.createElement(FormGrid, { onSubmit: async () => {
+    const result = await onSave(form);
+    if (result?.ok) cancel();
+    return result;
+  } }, /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Nama apotek", value: form.name, set: (name) => setForm({ ...form, name }), required: true }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Nama kontak", value: form.contact_person, set: (contact_person) => setForm({ ...form, contact_person }) }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Nomor telepon", value: form.phone_number, set: (phone_number) => setForm({ ...form, phone_number }) }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Alamat", value: form.address, set: (address) => setForm({ ...form, address }), wide: true, textarea: true }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Catatan", value: form.notes, set: (notes) => setForm({ ...form, notes }), wide: true, textarea: true }), /* @__PURE__ */ import_react7.default.createElement(Actions, { editing: Boolean(edit), clear: cancel }));
 }
 function Inventory({ data }) {
   const [query, setQuery] = (0, import_react7.useState)("");
+  const [pharmacyId, setPharmacyId] = (0, import_react7.useState)("");
+  const [status, setStatus] = (0, import_react7.useState)("all");
+  const [sort, setSort] = (0, import_react7.useState)("lowest");
   const search = lookupText(query);
-  const stockRows = stockReportRows(data, {}, false);
-  const stockByProductPharmacy = new Map(stockRows.map((row) => [`${row.product_id}|${row.pharmacy_id}`, row.remaining]));
-  const productRows = data.products.filter((product) => !search || lookupText(product.name).includes(search)).sort(byName).flatMap((product) => data.pharmacies.slice().sort(byCode).map((pharmacy) => ({
-    id: `${product.id}-${pharmacy.id}`,
-    product: product.name,
-    pharmacy: pharmacy.name,
-    remaining: stockByProductPharmacy.get(`${product.id}|${pharmacy.id}`) || 0
-  })));
-  const rows = search ? productRows.filter((row) => row.remaining > 0).sort((a, b) => b.remaining - a.remaining) : stockRows.filter((row) => row.remaining > 0);
+  const stockStatus = (quantity) => quantity === 0 ? "empty" : quantity <= 5 ? "low" : "available";
+  const statusLabel = (quantity) => inventoryStatusOptions.find((item) => item.id === stockStatus(quantity))?.name;
+  const rows = stockReportRows(data, {}, false).filter((row) => row.remaining >= 0).filter((row) => !search || lookupText(row.product).includes(search)).filter((row) => !pharmacyId || row.pharmacy_id === pharmacyId).filter((row) => status === "all" || stockStatus(row.remaining) === status).sort((a, b) => (sort === "highest" ? b.remaining - a.remaining : a.remaining - b.remaining) || byText(a.product, b.product));
   const totalInventory = rows.reduce((total, row) => total + row.remaining, 0);
-  return /* @__PURE__ */ import_react7.default.createElement(import_react7.default.Fragment, null, /* @__PURE__ */ import_react7.default.createElement("section", { className: "inventory-controls" }, /* @__PURE__ */ import_react7.default.createElement("section", { className: "filters" }, /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Cari produk", type: "search", value: query, set: setQuery, options: data.products.map((row) => row.name) })), /* @__PURE__ */ import_react7.default.createElement("p", { className: "muted" }, "Seluruh transaksi tercatat; hanya menampilkan sisa stok positif."), /* @__PURE__ */ import_react7.default.createElement(Metric, { label: search ? "Sisa stok hasil pencarian (unit)" : "Sisa stok (unit)", value: totalInventory })), /* @__PURE__ */ import_react7.default.createElement(Table, { className: "inventory-table", paginate: false, headers: ["Produk", "Apotek", "Sisa stok (unit)"], rows, render: (row) => [row.product, row.pharmacy, row.remaining] }));
+  return /* @__PURE__ */ import_react7.default.createElement(import_react7.default.Fragment, null, /* @__PURE__ */ import_react7.default.createElement("section", { className: "inventory-controls panel" }, /* @__PURE__ */ import_react7.default.createElement("div", { className: "filters" }, /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Cari produk", type: "search", value: query, set: setQuery, options: data.products.map((row) => row.name) }), /* @__PURE__ */ import_react7.default.createElement(Lookup, { label: "Apotek", value: pharmacyId, set: setPharmacyId, options: data.pharmacies, placeholder: "Semua apotek" }), /* @__PURE__ */ import_react7.default.createElement(Lookup, { label: "Status stok", value: status, set: setStatus, options: inventoryStatusOptions }), /* @__PURE__ */ import_react7.default.createElement(Lookup, { label: "Urutkan jumlah", value: sort, set: setSort, options: inventorySortOptions })), /* @__PURE__ */ import_react7.default.createElement("div", { className: "inventory-summary" }, /* @__PURE__ */ import_react7.default.createElement("span", null, /* @__PURE__ */ import_react7.default.createElement("strong", null, numbers.format(rows.length)), " posisi tercatat"), /* @__PURE__ */ import_react7.default.createElement("span", null, /* @__PURE__ */ import_react7.default.createElement("strong", null, numbers.format(totalInventory)), " total unit dalam hasil filter")), /* @__PURE__ */ import_react7.default.createElement("p", { className: "muted" }, "Habis = 0; menipis = 1\u20135; tersedia = lebih dari 5 unit. Hanya kombinasi produk-apotek dengan saldo tidak negatif dan riwayat transaksi yang ditampilkan.")), /* @__PURE__ */ import_react7.default.createElement(Table, { className: "inventory-table", resetKey: `${query}|${pharmacyId}|${status}|${sort}`, headers: ["Produk", "Apotek", "Status", "Sisa stok (unit)"], rows, render: (row) => [row.product, row.pharmacy, /* @__PURE__ */ import_react7.default.createElement("span", { className: `stock-status ${stockStatus(row.remaining)}` }, statusLabel(row.remaining)), row.remaining] }));
 }
 function InventoryMovements({ data, filters, setFilters, showCreator = false }) {
   const [type, setType] = (0, import_react7.useState)("");
@@ -25904,7 +25955,6 @@ function Deliveries({ data, filters, setFilters, run, userId, businessId, defaul
   const headers = canManage ? ["Kode", "Tanggal", "Apotek", "Produk dikirim", "Dicatat oleh", "Catatan", "Tindakan"] : ["Kode", "Tanggal", "Apotek", "Produk dikirim", "Catatan"];
   function closeForm() {
     setFormOpen(false);
-    setEdit(null);
   }
   function openForm(row = null) {
     setEdit(row);
@@ -25922,7 +25972,7 @@ function Deliveries({ data, filters, setFilters, run, userId, businessId, defaul
       formOpen,
       onAdd: canCreate ? () => openForm() : void 0,
       closeForm,
-      form: canCreate ? /* @__PURE__ */ import_react7.default.createElement(DeliveryForm, { data, edit, defaultPharmacyId, clear: closeForm, onSave: (item) => run(() => saveDelivery(item, userId, businessId, data.products), "Pengiriman tersimpan.") }) : null,
+      form: canCreate ? /* @__PURE__ */ import_react7.default.createElement(DeliveryForm, { data, edit, defaultPharmacyId, clear: closeForm, onSave: (item) => run(() => saveDelivery(item, businessId), "Pengiriman tersimpan.") }) : null,
       filter: /* @__PURE__ */ import_react7.default.createElement(import_react7.default.Fragment, null, /* @__PURE__ */ import_react7.default.createElement(MonthFilter, { filters, setFilters }), /* @__PURE__ */ import_react7.default.createElement(Lookup, { label: "Filter pengiriman per apotek", value: filter, set: setFilter, options: data.pharmacies, placeholder: "Semua apotek" })),
       table: /* @__PURE__ */ import_react7.default.createElement(Table, { className: "delivery-table", headers, rows, render: (row) => {
         const cells = [
@@ -25933,7 +25983,7 @@ function Deliveries({ data, filters, setFilters, run, userId, businessId, defaul
         ];
         if (canManage) cells.push(creatorName(data, row.owner_id));
         cells.push(row.notes);
-        if (canManage) cells.push(/* @__PURE__ */ import_react7.default.createElement(RowActions, { name: row.name || row.code || saleCode(data, row) || "catatan", onEdit: () => openForm(row), onDelete: () => run(() => removeDelivery(row, userId), "Pengiriman dihapus.") }));
+        if (canManage) cells.push(/* @__PURE__ */ import_react7.default.createElement(RowActions, { name: row.code || "pengiriman", deleteLabel: "Batalkan", onEdit: () => openForm(row), onDelete: () => voidRecord("delivery", row, run) }));
         return cells;
       } })
     }
@@ -25941,7 +25991,6 @@ function Deliveries({ data, filters, setFilters, run, userId, businessId, defaul
 }
 function DeliveryForm({ data, edit, defaultPharmacyId = "", clear, onSave }) {
   const [form, setForm] = (0, import_react7.useState)(blankDelivery(data, defaultPharmacyId));
-  const [saving, submit] = useSubmitLock();
   (0, import_react7.useEffect)(() => {
     if (edit) setForm(deliveryForEdit(data, edit));
   }, [edit?.id]);
@@ -25949,17 +25998,20 @@ function DeliveryForm({ data, edit, defaultPharmacyId = "", clear, onSave }) {
     setForm(blankDelivery(data, defaultPharmacyId));
     clear?.();
   }
-  return /* @__PURE__ */ import_react7.default.createElement(FormGrid, { onSubmit: () => submit(() => onSave(form), cancel) }, /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Tanggal", type: "date", value: form.date, set: (date) => setForm({ ...form, date }), required: true }), /* @__PURE__ */ import_react7.default.createElement(Lookup, { label: "Apotek", value: form.pharmacy_id, set: (pharmacy_id) => setForm({ ...form, pharmacy_id }), options: data.pharmacies, required: true }), /* @__PURE__ */ import_react7.default.createElement(Lines, { label: "Produk", rows: form.items, products: data.products, qtyKey: "quantity_sent", set: (items) => setForm({ ...form, items }) }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Catatan", value: form.notes, set: (notes) => setForm({ ...form, notes }), wide: true, textarea: true }), /* @__PURE__ */ import_react7.default.createElement(Actions, { editing: Boolean(edit), clear: cancel, disabled: saving }));
+  return /* @__PURE__ */ import_react7.default.createElement(FormGrid, { onSubmit: async () => {
+    const result = await onSave(form);
+    if (result?.ok) cancel();
+    return result;
+  } }, /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Tanggal", type: "date", value: form.date, set: (date) => setForm({ ...form, date }), required: true }), /* @__PURE__ */ import_react7.default.createElement(Lookup, { label: "Apotek", value: form.pharmacy_id, set: (pharmacy_id) => setForm({ ...form, pharmacy_id }), options: data.pharmacies, placeholder: "Cari apotek", required: true }), /* @__PURE__ */ import_react7.default.createElement(Lines, { label: "Produk", rows: form.items, products: data.products, qtyKey: "quantity_sent", set: (items) => setForm({ ...form, items }) }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Catatan", value: form.notes, set: (notes) => setForm({ ...form, notes }), wide: true, textarea: true }), /* @__PURE__ */ import_react7.default.createElement(Actions, { editing: Boolean(edit), clear: cancel }));
 }
 function Sales({ data, filters, setFilters, run, userId, businessId, defaultPharmacyId = "", quickActionKey = 0, canDelete = true }) {
   const [filter, setFilter] = (0, import_react7.useState)("");
   const [edit, setEdit] = (0, import_react7.useState)(null);
   const [formOpen, setFormOpen] = (0, import_react7.useState)(false);
   const saleRows = sales(data).filter((row) => !filters.month || row.date?.startsWith(filters.month)).filter((row) => !filter || row.pharmacy_id === filter).sort((a, b) => byText(saleCode(data, a), saleCode(data, b)) || byText(productName(data, a.product_id), productName(data, b.product_id)));
-  const headers = canDelete ? ["Kode", "Tanggal", "Apotek", "Produk", "Terjual (unit)", "Pendapatan penjualan (Rp)", "Laba penjualan (Rp)", "Tindakan"] : ["Kode", "Tanggal", "Apotek", "Produk", "Terjual (unit)", "Catatan"];
+  const headers = ["Apotek", "Produk", "Terjual (unit)", "Nilai penjualan (Rp)", "Rincian", ...canDelete ? ["Tindakan"] : []];
   function closeForm() {
     setFormOpen(false);
-    setEdit(null);
   }
   function openForm(row = null) {
     setEdit(row);
@@ -25978,33 +26030,30 @@ function Sales({ data, filters, setFilters, run, userId, businessId, defaultPhar
       onAdd: () => openForm(),
       closeForm,
       form: /* @__PURE__ */ import_react7.default.createElement(SaleForm, { data, edit, defaultPharmacyId, clear: closeForm, onSave: async (item) => {
-        const result = await run(() => saveSale(item, userId, businessId, data.products), "Laporan penjualan tersimpan.");
+        const result = await run(() => saveSale(item, businessId), "Laporan penjualan tersimpan.");
         return result;
       } }),
       filter: /* @__PURE__ */ import_react7.default.createElement(import_react7.default.Fragment, null, /* @__PURE__ */ import_react7.default.createElement(MonthFilter, { filters, setFilters }), /* @__PURE__ */ import_react7.default.createElement(Lookup, { label: "Filter penjualan per apotek", value: filter, set: setFilter, options: data.pharmacies, placeholder: "Semua apotek" })),
       table: /* @__PURE__ */ import_react7.default.createElement(Table, { className: canDelete ? "sales-table" : "", headers, rows: saleRows, render: (row) => {
-        if (!canDelete) return [saleCode(data, row), row.date, pharmacyName(data, row.pharmacy_id), productName(data, row.product_id), row.quantity_sold, row.notes];
-        return [
-          /* @__PURE__ */ import_react7.default.createElement("div", { className: "table-cell-stack" }, /* @__PURE__ */ import_react7.default.createElement("strong", null, saleCode(data, row)), /* @__PURE__ */ import_react7.default.createElement("small", null, creatorName(data, row.owner_id))),
-          row.date,
+        const cells = [
           pharmacyName(data, row.pharmacy_id),
-          /* @__PURE__ */ import_react7.default.createElement("div", { className: "table-cell-stack" }, /* @__PURE__ */ import_react7.default.createElement("strong", null, productName(data, row.product_id)), row.notes && /* @__PURE__ */ import_react7.default.createElement("small", null, row.notes)),
+          productName(data, row.product_id),
           row.quantity_sold,
           money2.format(saleOmzet(data, row)),
-          money2.format(saleProfit(data, row)),
-          /* @__PURE__ */ import_react7.default.createElement(RowActions, { name: row.name || row.code || saleCode(data, row) || "catatan", onEdit: () => openForm(row), onDelete: () => run(() => removeSaleItem(row, userId), "Penjualan dihapus.") })
+          /* @__PURE__ */ import_react7.default.createElement("details", { className: "record-details" }, /* @__PURE__ */ import_react7.default.createElement("summary", null, saleCode(data, row), " \xB7 ", row.date), /* @__PURE__ */ import_react7.default.createElement("dl", null, /* @__PURE__ */ import_react7.default.createElement("div", null, /* @__PURE__ */ import_react7.default.createElement("dt", null, "Dicatat oleh"), /* @__PURE__ */ import_react7.default.createElement("dd", null, creatorName(data, row.owner_id))), canDelete && /* @__PURE__ */ import_react7.default.createElement("div", null, /* @__PURE__ */ import_react7.default.createElement("dt", null, "Laba penjualan"), /* @__PURE__ */ import_react7.default.createElement("dd", null, money2.format(saleProfit(data, row)))), /* @__PURE__ */ import_react7.default.createElement("div", null, /* @__PURE__ */ import_react7.default.createElement("dt", null, "Catatan"), /* @__PURE__ */ import_react7.default.createElement("dd", null, row.notes || "\u2014"))))
         ];
+        if (canDelete) cells.push(/* @__PURE__ */ import_react7.default.createElement(RowActions, { name: saleCode(data, row) || "penjualan", deleteLabel: "Batalkan", onEdit: () => openForm(row), onDelete: () => voidRecord("sale", { ...row, id: row.report_id }, run) }));
+        return cells;
       } })
     }
   );
 }
 function SaleForm({ data, edit, defaultPharmacyId = "", clear, onSave }) {
   const [form, setForm] = (0, import_react7.useState)(blankSale(data, defaultPharmacyId));
-  const [saving, submit] = useSubmitLock();
   (0, import_react7.useEffect)(() => {
     if (edit) setForm(saleForEdit(data, edit));
   }, [edit?.report_id]);
-  const products = form.pharmacy_id ? data.products.filter((product) => stockAt(data, form.pharmacy_id, product.id) > 0 || form.items.some((line) => line.product_id === product.id)) : data.products;
+  const products = form.pharmacy_id ? data.products.filter((product) => availableStock(data, form.pharmacy_id, product.id) > 0 || form.items.some((line) => line.product_id === product.id)) : data.products;
   function cancel() {
     setForm(blankSale(data, defaultPharmacyId));
     clear?.();
@@ -26012,10 +26061,14 @@ function SaleForm({ data, edit, defaultPharmacyId = "", clear, onSave }) {
   function stockLimit(line, index2) {
     const restored = edit && edit.pharmacy_id === form.pharmacy_id ? data.salesItems.filter((item) => item.report_id === edit.report_id && item.product_id === line.product_id).reduce((sum2, item) => sum2 + Number(item.quantity_sold), 0) : 0;
     const elsewhere = form.items.reduce((sum2, item, i) => sum2 + (i !== index2 && item.product_id === line.product_id ? Number(item.quantity_sold || 0) : 0), 0);
-    return Math.max(0, stockAt(data, form.pharmacy_id, line.product_id) + restored - elsewhere);
+    return Math.max(0, availableStock(data, form.pharmacy_id, line.product_id) + restored - elsewhere);
   }
   const total = mergeLines(form.items, "quantity_sold").reduce((sum2, line) => sum2 + saleOmzet(data, line), 0);
-  return /* @__PURE__ */ import_react7.default.createElement(FormGrid, { onSubmit: () => submit(() => onSave(form), cancel) }, /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Tanggal", type: "date", value: form.date, set: (date) => setForm({ ...form, date }), required: true }), /* @__PURE__ */ import_react7.default.createElement(Lookup, { label: "Apotek", value: form.pharmacy_id, set: (pharmacy_id) => setForm({ ...form, pharmacy_id }), options: data.pharmacies, required: true }), /* @__PURE__ */ import_react7.default.createElement(Lines, { label: "Produk", rows: form.items, products, qtyKey: "quantity_sold", stockLimit, set: (items) => setForm({ ...form, items }) }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Catatan", value: form.notes, set: (notes) => setForm({ ...form, notes }), wide: true, textarea: true }), /* @__PURE__ */ import_react7.default.createElement("div", { className: "wide sale-summary" }, /* @__PURE__ */ import_react7.default.createElement("output", { "aria-live": "polite" }, "Pendapatan penjualan (Rp) ", /* @__PURE__ */ import_react7.default.createElement("strong", null, money2.format(total))), /* @__PURE__ */ import_react7.default.createElement(Actions, { editing: Boolean(edit), clear: cancel, disabled: saving, actionLabel: edit ? "Perbarui penjualan" : "Simpan penjualan" })));
+  return /* @__PURE__ */ import_react7.default.createElement(FormGrid, { onSubmit: async () => {
+    const result = await onSave(form);
+    if (result?.ok) cancel();
+    return result;
+  } }, /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Tanggal", type: "date", value: form.date, set: (date) => setForm({ ...form, date }), required: true }), /* @__PURE__ */ import_react7.default.createElement(Lookup, { label: "Apotek", value: form.pharmacy_id, set: (pharmacy_id) => setForm({ ...form, pharmacy_id }), options: data.pharmacies, placeholder: "Cari apotek", required: true }), /* @__PURE__ */ import_react7.default.createElement(Lines, { label: "Produk", rows: form.items, products, qtyKey: "quantity_sold", stockLimit, set: (items) => setForm({ ...form, items }) }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Catatan", value: form.notes, set: (notes) => setForm({ ...form, notes }), wide: true, textarea: true }), /* @__PURE__ */ import_react7.default.createElement("div", { className: "wide sale-summary" }, /* @__PURE__ */ import_react7.default.createElement("output", { "aria-live": "polite" }, "Pendapatan penjualan (Rp) ", /* @__PURE__ */ import_react7.default.createElement("strong", null, money2.format(total))), /* @__PURE__ */ import_react7.default.createElement(Actions, { editing: Boolean(edit), clear: cancel, actionLabel: edit ? "Perbarui penjualan" : "Simpan penjualan" })));
 }
 function InventoryReturns({ data, filters, setFilters, run, userId, businessId, defaultPharmacyId = "", quickActionKey = 0, canDelete = true }) {
   const [filter, setFilter] = (0, import_react7.useState)("");
@@ -26035,7 +26088,7 @@ function InventoryReturns({ data, filters, setFilters, run, userId, businessId, 
       onAdd: () => setFormOpen(true),
       closeForm: () => setFormOpen(false),
       form: /* @__PURE__ */ import_react7.default.createElement(InventoryReturnForm, { data, defaultPharmacyId, onSave: async (item) => {
-        const result = await run(() => saveInventoryReturn(item, userId, businessId, data), "Retur stok tercatat.");
+        const result = await run(() => saveInventoryReturn(item, businessId), "Retur stok tercatat.");
         if (result.ok) setFormOpen(false);
         return result;
       } }),
@@ -26044,7 +26097,7 @@ function InventoryReturns({ data, filters, setFilters, run, userId, businessId, 
         const cells = [row.code, row.date, pharmacyName(data, row.pharmacy_id), productName(data, row.product_id), row.quantity_returned, displayName(row.reason)];
         if (canDelete) cells.push(creatorName(data, row.owner_id));
         cells.push(row.notes);
-        if (canDelete) cells.push(/* @__PURE__ */ import_react7.default.createElement(DeleteButton, { label: `Hapus retur ${row.code}`, onClick: () => run(() => removeInventoryReturn(row, userId), "Retur stok dihapus.") }));
+        if (canDelete) cells.push(/* @__PURE__ */ import_react7.default.createElement(DeleteButton, { label: `Batalkan retur ${row.code}`, onClick: () => voidRecord("return", row, run) }));
         return cells;
       } })
     }
@@ -26052,10 +26105,13 @@ function InventoryReturns({ data, filters, setFilters, run, userId, businessId, 
 }
 function InventoryReturnForm({ data, defaultPharmacyId = "", onSave }) {
   const [form, setForm] = (0, import_react7.useState)(blankInventoryReturn(data, defaultPharmacyId));
-  const [saving, submit] = useSubmitLock();
   const products = form.pharmacy_id ? data.products.filter((product) => availableStock(data, form.pharmacy_id, product.id) > 0) : [];
   const available = form.pharmacy_id && form.product_id ? availableStock(data, form.pharmacy_id, form.product_id) : 0;
-  return /* @__PURE__ */ import_react7.default.createElement(FormGrid, { onSubmit: () => submit(() => onSave(form), () => setForm(blankInventoryReturn(data, defaultPharmacyId))) }, /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Tanggal", type: "date", value: form.date, set: (date) => setForm({ ...form, date }), required: true }), /* @__PURE__ */ import_react7.default.createElement(Lookup, { label: "Apotek", value: form.pharmacy_id, set: (pharmacy_id) => setForm({ ...form, pharmacy_id, product_id: "" }), options: data.pharmacies, required: true }), /* @__PURE__ */ import_react7.default.createElement(Lookup, { label: "Produk", value: form.product_id, set: (product_id) => setForm({ ...form, product_id }), options: products, placeholder: form.pharmacy_id ? "Pilih produk yang tersedia" : "Pilih apotek terlebih dahulu", required: true }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: `Jumlah (unit)${available ? ` (tersedia: ${available})` : ""}`, type: "number", value: form.quantity_returned, set: (quantity_returned) => setForm({ ...form, quantity_returned }), min: "1", max: available || void 0, required: true }), /* @__PURE__ */ import_react7.default.createElement(Lookup, { label: "Alasan", value: form.reason, set: (reason) => setForm({ ...form, reason }), options: inventoryReturnReasonOptions, placeholder: "Pilih alasan", required: true }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Catatan", value: form.notes, set: (notes) => setForm({ ...form, notes }), wide: true, textarea: true }), /* @__PURE__ */ import_react7.default.createElement(Actions, { disabled: saving }));
+  return /* @__PURE__ */ import_react7.default.createElement(FormGrid, { onSubmit: async () => {
+    const result = await onSave(form);
+    if (result?.ok) setForm(blankInventoryReturn(data, defaultPharmacyId));
+    return result;
+  } }, /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Tanggal", type: "date", value: form.date, set: (date) => setForm({ ...form, date }), required: true }), /* @__PURE__ */ import_react7.default.createElement(Lookup, { label: "Apotek", value: form.pharmacy_id, set: (pharmacy_id) => setForm({ ...form, pharmacy_id, product_id: "" }), options: data.pharmacies, placeholder: "Cari apotek", required: true }), /* @__PURE__ */ import_react7.default.createElement(Lookup, { label: "Produk", value: form.product_id, set: (product_id) => setForm({ ...form, product_id }), options: products, placeholder: form.pharmacy_id ? "Pilih produk yang tersedia" : "Pilih apotek terlebih dahulu", required: true }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: `Jumlah (unit)${available ? ` (tersedia: ${available})` : ""}`, type: "number", value: form.quantity_returned, set: (quantity_returned) => setForm({ ...form, quantity_returned }), min: "1", max: available || void 0, required: true }), /* @__PURE__ */ import_react7.default.createElement(Lookup, { label: "Alasan", value: form.reason, set: (reason) => setForm({ ...form, reason }), options: inventoryReturnReasonOptions, placeholder: "Pilih alasan", required: true }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Catatan", value: form.notes, set: (notes) => setForm({ ...form, notes }), wide: true, textarea: true }), /* @__PURE__ */ import_react7.default.createElement(Actions, null));
 }
 function Payments({ data, filters, setFilters, run, userId, businessId, defaultPharmacyId = "", quickActionKey = 0, canDelete = true }) {
   const [edit, setEdit] = (0, import_react7.useState)(null);
@@ -26065,7 +26121,6 @@ function Payments({ data, filters, setFilters, run, userId, businessId, defaultP
   const headers = canDelete ? ["Kode", "Tanggal", "Apotek", "Pembayaran diterima (Rp)", "Dicatat oleh", "Catatan", "Tindakan"] : ["Kode", "Tanggal", "Apotek", "Pembayaran diterima (Rp)", "Catatan"];
   function closeForm() {
     setFormOpen(false);
-    setEdit(null);
   }
   function openForm(row = null) {
     setEdit(row);
@@ -26075,13 +26130,13 @@ function Payments({ data, filters, setFilters, run, userId, businessId, defaultP
     if (quickActionKey) openForm();
   }, [quickActionKey]);
   return /* @__PURE__ */ import_react7.default.createElement(CrudPage, { title: "Catatan pembayaran", actionLabel: "Tambah pembayaran", formTitle: edit ? "Ubah pembayaran" : "Tambah pembayaran", formOpen, onAdd: () => openForm(), closeForm, form: /* @__PURE__ */ import_react7.default.createElement(PaymentForm, { data, edit, defaultPharmacyId, clear: closeForm, onSave: async (item) => {
-    const result = await run(() => savePayment(item, userId, businessId), "Pembayaran tersimpan.");
+    const result = await run(() => saveMoneyRecord("payment", item, businessId), "Pembayaran tersimpan.");
     return result;
   } }), filter: /* @__PURE__ */ import_react7.default.createElement(import_react7.default.Fragment, null, /* @__PURE__ */ import_react7.default.createElement(MonthFilter, { filters, setFilters }), /* @__PURE__ */ import_react7.default.createElement(Lookup, { label: "Filter pembayaran per apotek", value: pharmacyFilter, set: setPharmacyFilter, options: data.pharmacies, placeholder: "Semua apotek" })), table: /* @__PURE__ */ import_react7.default.createElement(Table, { headers, rows, render: (row) => {
     const cells = [row.code, row.date, pharmacyName(data, row.pharmacy_id), money2.format(row.amount_paid)];
     if (canDelete) cells.push(creatorName(data, row.owner_id));
     cells.push(row.notes);
-    if (canDelete) cells.push(/* @__PURE__ */ import_react7.default.createElement(RowActions, { name: row.name || row.code || saleCode(data, row) || "catatan", onEdit: () => openForm(row), onDelete: () => run(() => removePayment(row, userId), "Pembayaran dihapus.") }));
+    if (canDelete) cells.push(/* @__PURE__ */ import_react7.default.createElement(RowActions, { name: row.code || "pembayaran", deleteLabel: "Batalkan", onEdit: () => openForm(row), onDelete: () => voidRecord("payment", row, run) }));
     return cells;
   } }) });
 }
@@ -26090,28 +26145,60 @@ function PaymentForm({ data, edit, defaultPharmacyId = "", clear, onSave }) {
   const pharmacies = data.pharmacies.filter((pharmacy) => balances.some((row) => row.pharmacy_id === pharmacy.id && row.balance > 0) || pharmacy.id === edit?.pharmacy_id);
   const eligibleDefaultPharmacyId = pharmacies.some((pharmacy) => pharmacy.id === defaultPharmacyId) ? defaultPharmacyId : "";
   const [form, setForm] = (0, import_react7.useState)(blankPayment(data, eligibleDefaultPharmacyId));
-  const [saving, submit] = useSubmitLock();
   const balance = balances.find((row) => row.pharmacy_id === form.pharmacy_id)?.balance || 0;
-  (0, import_react7.useEffect)(() => setForm(edit || blankPayment(data, eligibleDefaultPharmacyId)), [edit?.id]);
+  const proposed = Number(form.amount_paid || 0);
+  const resultingBalance = paymentResultingBalance(balance, proposed, edit?.amount_paid);
+  (0, import_react7.useEffect)(() => setForm(edit ? { ...edit, request_id: newRequestId() } : blankPayment(data, eligibleDefaultPharmacyId)), [edit?.id]);
   function cancel() {
     setForm(blankPayment(data, eligibleDefaultPharmacyId));
     clear?.();
   }
-  return /* @__PURE__ */ import_react7.default.createElement(FormGrid, { onSubmit: () => submit(() => onSave(form), cancel) }, /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Tanggal", type: "date", value: form.date, set: (date) => setForm({ ...form, date }), required: true }), /* @__PURE__ */ import_react7.default.createElement(Lookup, { label: "Apotek", value: form.pharmacy_id, set: (pharmacy_id) => setForm({ ...form, pharmacy_id }), options: pharmacies, placeholder: pharmacies.length ? "Pilih apotek yang memiliki tagihan" : "Tidak ada apotek dengan sisa tagihan", required: true }), form.pharmacy_id && /* @__PURE__ */ import_react7.default.createElement(Metric, { className: "wide", label: balance < 0 ? "Kelebihan pembayaran" : "Sisa tagihan", value: money2.format(Math.abs(balance)), tone: balance > 0 ? "amber" : "green" }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Pembayaran diterima (Rp)", type: "number", value: form.amount_paid, set: (amount_paid) => setForm({ ...form, amount_paid }), required: true }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Catatan", value: form.notes, set: (notes) => setForm({ ...form, notes }), wide: true, textarea: true }), /* @__PURE__ */ import_react7.default.createElement(Actions, { editing: Boolean(edit), clear: cancel, disabled: saving }));
+  return /* @__PURE__ */ import_react7.default.createElement(FormGrid, { onSubmit: async () => {
+    const result = await onSave(form);
+    if (result?.ok) cancel();
+    return result;
+  } }, /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Tanggal", type: "date", value: form.date, set: (date) => setForm({ ...form, date }), required: true }), /* @__PURE__ */ import_react7.default.createElement(Lookup, { label: "Apotek", value: form.pharmacy_id, set: (pharmacy_id) => setForm({ ...form, pharmacy_id }), options: pharmacies, placeholder: pharmacies.length ? "Cari apotek yang memiliki tagihan" : "Tidak ada apotek dengan sisa tagihan", required: true }), form.pharmacy_id && /* @__PURE__ */ import_react7.default.createElement(Metric, { className: "wide", label: balance < 0 ? "Kelebihan pembayaran" : "Sisa tagihan", value: money2.format(Math.abs(balance)), tone: balance > 0 ? "amber" : "green" }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Pembayaran diterima (Rp)", type: "number", value: form.amount_paid, set: (amount_paid) => setForm({ ...form, amount_paid }), required: true }), form.pharmacy_id && /* @__PURE__ */ import_react7.default.createElement("div", { className: `wide payment-preview${resultingBalance < 0 ? " warning" : ""}`, role: "status" }, /* @__PURE__ */ import_react7.default.createElement("span", null, "Pembayaran yang diajukan ", /* @__PURE__ */ import_react7.default.createElement("strong", null, money2.format(proposed))), /* @__PURE__ */ import_react7.default.createElement("span", null, resultingBalance < 0 ? "Kelebihan pembayaran setelah disimpan" : "Sisa tagihan setelah disimpan", " ", /* @__PURE__ */ import_react7.default.createElement("strong", null, money2.format(Math.abs(resultingBalance)))), resultingBalance < 0 && /* @__PURE__ */ import_react7.default.createElement("b", null, "Pembayaran melebihi sisa tagihan. Kelebihan tetap diperbolehkan.")), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Catatan", value: form.notes, set: (notes) => setForm({ ...form, notes }), wide: true, textarea: true }), /* @__PURE__ */ import_react7.default.createElement(Actions, { editing: Boolean(edit), clear: cancel }));
+}
+function SupplierPayments({ data, filters, setFilters, run, businessId }) {
+  const [edit, setEdit] = (0, import_react7.useState)(null);
+  const [formOpen, setFormOpen] = (0, import_react7.useState)(false);
+  const rows = data.supplierPayments.filter((row) => !filters.month || row.date?.startsWith(filters.month)).sort(byCode);
+  const closeForm = () => setFormOpen(false);
+  const openForm = (row = null) => {
+    setEdit(row);
+    setFormOpen(true);
+  };
+  return /* @__PURE__ */ import_react7.default.createElement(CrudPage, { title: "Pembayaran pemasok", actionLabel: "Tambah pembayaran pemasok", formTitle: edit ? "Ubah pembayaran pemasok" : "Tambah pembayaran pemasok", formOpen, onAdd: () => openForm(), closeForm, form: /* @__PURE__ */ import_react7.default.createElement(SupplierPaymentForm, { data, edit, clear: closeForm, onSave: (item) => run(() => saveMoneyRecord("supplier_payment", item, businessId), "Pembayaran pemasok tersimpan.") }), filter: /* @__PURE__ */ import_react7.default.createElement(MonthFilter, { filters, setFilters }), table: /* @__PURE__ */ import_react7.default.createElement(Table, { headers: ["Kode", "Tanggal", "Pemasok", "Referensi", "Jumlah dibayar (Rp)", "Catatan", "Tindakan"], rows, render: (row) => [row.code, row.date, row.supplier, row.reference, money2.format(row.amount), row.notes, /* @__PURE__ */ import_react7.default.createElement(RowActions, { name: row.code || "pembayaran pemasok", deleteLabel: "Batalkan", onEdit: () => openForm(row), onDelete: () => voidRecord("supplier_payment", row, run) })] }) });
+}
+function SupplierPaymentForm({ data, edit, clear, onSave }) {
+  const [form, setForm] = (0, import_react7.useState)(blankSupplierPayment(data));
+  (0, import_react7.useEffect)(() => setForm(edit ? { ...edit, request_id: newRequestId() } : blankSupplierPayment(data)), [edit?.id]);
+  function cancel() {
+    setForm(blankSupplierPayment(data));
+    clear?.();
+  }
+  return /* @__PURE__ */ import_react7.default.createElement(FormGrid, { onSubmit: async () => {
+    const result = await onSave(form);
+    if (result?.ok) cancel();
+    return result;
+  } }, /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Tanggal", type: "date", value: form.date, set: (date) => setForm({ ...form, date }), required: true }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Pemasok", value: form.supplier, set: (supplier) => setForm({ ...form, supplier }), required: true }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Jumlah dibayar (Rp)", type: "number", value: form.amount, set: (amount) => setForm({ ...form, amount }), required: true }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Referensi", value: form.reference, set: (reference) => setForm({ ...form, reference }) }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Catatan", value: form.notes, set: (notes) => setForm({ ...form, notes }), wide: true, textarea: true }), /* @__PURE__ */ import_react7.default.createElement(Actions, { editing: Boolean(edit), clear: cancel }));
 }
 function Expenses({ data, filters, setFilters, run, userId, businessId }) {
   const [formOpen, setFormOpen] = (0, import_react7.useState)(false);
   const rows = data.expenses.filter((row) => !filters.month || row.date?.startsWith(filters.month)).sort(byCode);
   return /* @__PURE__ */ import_react7.default.createElement(CrudPage, { title: "Catatan pengeluaran", actionLabel: "Tambah pengeluaran", formTitle: "Tambah pengeluaran", formOpen, onAdd: () => setFormOpen(true), closeForm: () => setFormOpen(false), form: /* @__PURE__ */ import_react7.default.createElement(ExpenseForm, { data, onSave: async (item) => {
-    const result = await run(() => saveExpense(item, userId, businessId), "Pengeluaran tersimpan.");
+    const result = await run(() => saveMoneyRecord("expense", item, businessId), "Pengeluaran tersimpan.");
     if (result.ok) setFormOpen(false);
     return result;
-  } }), filter: /* @__PURE__ */ import_react7.default.createElement(MonthFilter, { filters, setFilters }), table: /* @__PURE__ */ import_react7.default.createElement(Table, { headers: ["Kode", "Tanggal", "Kategori", "Jumlah pengeluaran (Rp)", "Catatan", "Tindakan"], rows, render: (row) => [row.code, row.date, displayName(row.category), money2.format(row.amount), row.notes, /* @__PURE__ */ import_react7.default.createElement(DeleteButton, { label: `Hapus pengeluaran ${row.code}`, onClick: () => run(() => removeExpense(row, userId), "Pengeluaran dihapus.") })] }) });
+  } }), filter: /* @__PURE__ */ import_react7.default.createElement(MonthFilter, { filters, setFilters }), table: /* @__PURE__ */ import_react7.default.createElement(Table, { headers: ["Kode", "Tanggal", "Kategori", "Jumlah pengeluaran (Rp)", "Catatan", "Tindakan"], rows, render: (row) => [row.code, row.date, displayName(row.category), money2.format(row.amount), row.notes, /* @__PURE__ */ import_react7.default.createElement(DeleteButton, { label: `Batalkan pengeluaran ${row.code}`, onClick: () => voidRecord("expense", row, run) })] }) });
 }
 function ExpenseForm({ data, onSave }) {
   const [form, setForm] = (0, import_react7.useState)(blankExpense(data));
-  const [saving, submit] = useSubmitLock();
-  return /* @__PURE__ */ import_react7.default.createElement(FormGrid, { onSubmit: () => submit(() => onSave(form), () => setForm(blankExpense(data))) }, /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Tanggal", type: "date", value: form.date, set: (date) => setForm({ ...form, date }), required: true }), /* @__PURE__ */ import_react7.default.createElement(Lookup, { label: "Kategori", value: form.category, set: (category) => setForm({ ...form, category }), options: expenseCategoryOptions, placeholder: "Pilih kategori", required: true }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Jumlah pengeluaran (Rp)", type: "number", value: form.amount, set: (amount) => setForm({ ...form, amount }), required: true }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Catatan", value: form.notes, set: (notes) => setForm({ ...form, notes }), wide: true, textarea: true }), /* @__PURE__ */ import_react7.default.createElement(Actions, { disabled: saving }));
+  return /* @__PURE__ */ import_react7.default.createElement(FormGrid, { onSubmit: async () => {
+    const result = await onSave(form);
+    if (result?.ok) setForm(blankExpense(data));
+    return result;
+  } }, /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Tanggal", type: "date", value: form.date, set: (date) => setForm({ ...form, date }), required: true }), /* @__PURE__ */ import_react7.default.createElement(Lookup, { label: "Kategori", value: form.category, set: (category) => setForm({ ...form, category }), options: expenseCategoryOptions, placeholder: "Pilih kategori", required: true }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Jumlah pengeluaran (Rp)", type: "number", value: form.amount, set: (amount) => setForm({ ...form, amount }), required: true }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Catatan", value: form.notes, set: (notes) => setForm({ ...form, notes }), wide: true, textarea: true }), /* @__PURE__ */ import_react7.default.createElement(Actions, null));
 }
 function Team({ data, run, userId, userEmail, businessId }) {
   const members = data.businessMembers.slice().sort((a, b) => byText(a.role, b.role) || byText(memberName(a), memberName(b)) || byText(a.user_id, b.user_id));
@@ -26141,8 +26228,11 @@ function Team({ data, run, userId, userEmail, businessId }) {
 }
 function TeamForm({ onSave }) {
   const [form, setForm] = (0, import_react7.useState)({ display_name: "", email: "", role: "salesperson" });
-  const [saving, submit] = useSubmitLock();
-  return /* @__PURE__ */ import_react7.default.createElement(FormGrid, { onSubmit: () => submit(() => onSave(form), () => setForm({ display_name: "", email: "", role: "salesperson" })) }, /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Nama", value: form.display_name, set: (display_name) => setForm({ ...form, display_name }) }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Email", type: "email", value: form.email, set: (email) => setForm({ ...form, email }), required: true }), /* @__PURE__ */ import_react7.default.createElement(Lookup, { label: "Peran", value: form.role, set: (role) => setForm({ ...form, role }), options: teamRoleOptions, required: true }), /* @__PURE__ */ import_react7.default.createElement(Actions, { disabled: saving }));
+  return /* @__PURE__ */ import_react7.default.createElement(FormGrid, { onSubmit: async () => {
+    const result = await onSave(form);
+    if (result?.ok) setForm({ display_name: "", email: "", role: "salesperson" });
+    return result;
+  } }, /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Nama", value: form.display_name, set: (display_name) => setForm({ ...form, display_name }) }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Email", type: "email", value: form.email, set: (email) => setForm({ ...form, email }), required: true }), /* @__PURE__ */ import_react7.default.createElement(Lookup, { label: "Peran", value: form.role, set: (role) => setForm({ ...form, role }), options: teamRoleOptions, required: true }), /* @__PURE__ */ import_react7.default.createElement(Actions, null));
 }
 function Audit({ data }) {
   const [date, setDate] = (0, import_react7.useState)(today());
@@ -26167,11 +26257,14 @@ function Finance({ data, filters, setFilters }) {
   const t = totals(data, filters);
   const cashbook = financeCashbookRows(data, filters);
   const cashIn = cashbook.reduce((total, row) => total + row.cash_in, 0);
-  const cashOut = cashbook.reduce((total, row) => total + row.cash_out, 0);
+  const operatingOut = cashbook.filter((row) => row.type === "Expense").reduce((total, row) => total + row.cash_out, 0);
+  const supplierOut = cashbook.filter((row) => row.type === "Supplier payment").reduce((total, row) => total + row.cash_out, 0);
+  const cashOut = operatingOut + supplierOut;
   const netCash = cashIn - cashOut;
-  return /* @__PURE__ */ import_react7.default.createElement(import_react7.default.Fragment, null, /* @__PURE__ */ import_react7.default.createElement("section", { className: "panel toolbar-panel" }, /* @__PURE__ */ import_react7.default.createElement("div", { className: "section-head" }, /* @__PURE__ */ import_react7.default.createElement("div", null, /* @__PURE__ */ import_react7.default.createElement("span", { className: "eyebrow" }, "Keuangan"), /* @__PURE__ */ import_react7.default.createElement("h3", null, "Keuangan"))), /* @__PURE__ */ import_react7.default.createElement("div", { className: "filters" }, /* @__PURE__ */ import_react7.default.createElement(MonthFilter, { filters, setFilters }), /* @__PURE__ */ import_react7.default.createElement(Lookup, { label: "Apotek", value: filters.pharmacyId, set: (pharmacyId) => setFilters({ ...filters, pharmacyId }), options: data.pharmacies, placeholder: "Semua apotek" }))), /* @__PURE__ */ import_react7.default.createElement("p", { className: "muted" }, "Tiga angka pertama dan tabel mengikuti periode serta apotek pilihan. Nilai stok dikirim bukan bukti uang dibayarkan. Filter apotek mengecualikan pengeluaran bersama. Angka lainnya mencakup semua apotek."), /* @__PURE__ */ import_react7.default.createElement(MetricNotes, { filters, ledger: true }), /* @__PURE__ */ import_react7.default.createElement("section", { className: "cards" }, /* @__PURE__ */ import_react7.default.createElement(Metric, { label: "Pembayaran diterima (Rp)", value: money2.format(cashIn), tone: "green" }), /* @__PURE__ */ import_react7.default.createElement(Metric, { label: "Pengeluaran + nilai stok dikirim (Rp)", value: money2.format(cashOut), tone: "red" }), /* @__PURE__ */ import_react7.default.createElement(Metric, { label: "Pembayaran dikurangi pengeluaran & stok dikirim (Rp)", value: money2.format(netCash), tone: netCash < 0 ? "red" : "green" }), /* @__PURE__ */ import_react7.default.createElement(Metric, { label: balanceLabel(filters), value: money2.format(t.unpaid), tone: "amber" }), /* @__PURE__ */ import_react7.default.createElement(Metric, { label: "Laba setelah kerugian & pengeluaran (Rp)", value: money2.format(t.profit), tone: t.profit < 0 ? "red" : "green" }), /* @__PURE__ */ import_react7.default.createElement(Metric, { label: "Nilai sisa stok (harga jual, Rp)", value: money2.format(t.inventory_value) })), /* @__PURE__ */ import_react7.default.createElement("h3", null, "Pembayaran, pengeluaran & nilai pengiriman"), /* @__PURE__ */ import_react7.default.createElement(Table, { mobileCards: false, headers: ["Tanggal", "Jenis", "Referensi", "Pihak", "Pembayaran diterima (Rp)", "Pengeluaran + nilai stok dikirim (Rp)", "Pembayaran dikurangi pengeluaran & stok dikirim (Rp)", "Catatan"], rows: cashbook, render: (row) => [row.date, row.type === "Stock capital" ? "Stok dikirim (harga beli)" : displayName(row.type), row.ref, displayName(row.party), money2.format(row.cash_in), money2.format(row.cash_out), money2.format(row.cash_in - row.cash_out), row.notes] }));
+  return /* @__PURE__ */ import_react7.default.createElement(import_react7.default.Fragment, null, /* @__PURE__ */ import_react7.default.createElement("section", { className: "panel toolbar-panel" }, /* @__PURE__ */ import_react7.default.createElement("div", { className: "section-head" }, /* @__PURE__ */ import_react7.default.createElement("div", null, /* @__PURE__ */ import_react7.default.createElement("span", { className: "eyebrow" }, "Keuangan"), /* @__PURE__ */ import_react7.default.createElement("h3", null, "Keuangan"))), /* @__PURE__ */ import_react7.default.createElement("div", { className: "filters" }, /* @__PURE__ */ import_react7.default.createElement(MonthFilter, { filters, setFilters }), /* @__PURE__ */ import_react7.default.createElement(Lookup, { label: "Apotek", value: filters.pharmacyId, set: (pharmacyId) => setFilters({ ...filters, pharmacyId }), options: data.pharmacies, placeholder: "Semua apotek" }))), /* @__PURE__ */ import_react7.default.createElement("p", { className: "muted" }, "Pembayaran pelanggan mengikuti periode dan apotek pilihan. Pembayaran pemasok serta pengeluaran usaha tidak dialokasikan ke apotek, sehingga tetap ditampilkan terpisah sebagai arus kas bersama. Nilai stok dikirim bukan bukti uang dibayarkan. Arus kas tercatat belum tentu sama dengan saldo bank karena kelengkapannya bergantung pada catatan yang dimasukkan."), /* @__PURE__ */ import_react7.default.createElement(MetricNotes, { filters, ledger: true }), /* @__PURE__ */ import_react7.default.createElement("section", { className: "cards" }, /* @__PURE__ */ import_react7.default.createElement(Metric, { label: "Pembayaran diterima (Rp)", value: money2.format(cashIn), tone: "green" }), /* @__PURE__ */ import_react7.default.createElement(Metric, { label: "Pembayaran pemasok tercatat (Rp)", value: money2.format(supplierOut), tone: "red" }), /* @__PURE__ */ import_react7.default.createElement(Metric, { label: "Pengeluaran usaha tercatat (Rp)", value: money2.format(operatingOut), tone: "red" }), /* @__PURE__ */ import_react7.default.createElement(Metric, { label: "Arus kas tercatat bersih (Rp)", value: money2.format(netCash), tone: netCash < 0 ? "red" : "green" }), /* @__PURE__ */ import_react7.default.createElement(Metric, { label: "Nilai stok dikirim (harga beli, bukan kas, Rp)", value: money2.format(t.modal_delivered) }), /* @__PURE__ */ import_react7.default.createElement(Metric, { label: balanceLabel(filters), value: money2.format(t.unpaid), tone: "amber" }), /* @__PURE__ */ import_react7.default.createElement(Metric, { label: filters.pharmacyId ? "Laba penjualan setelah kerugian stok, belum dialokasikan pengeluaran (Rp)" : "Laba setelah kerugian & pengeluaran (Rp)", value: money2.format(t.profit), tone: t.profit < 0 ? "red" : "green" }), /* @__PURE__ */ import_react7.default.createElement(Metric, { label: "Nilai sisa stok (harga jual, Rp)", value: money2.format(t.inventory_value) })), /* @__PURE__ */ import_react7.default.createElement("h3", null, "Arus kas yang dicatat"), /* @__PURE__ */ import_react7.default.createElement(Table, { mobileCards: false, headers: ["Tanggal", "Jenis", "Referensi", "Pihak", "Cakupan", "Kas masuk (Rp)", "Kas keluar (Rp)", "Arus bersih (Rp)", "Catatan"], rows: cashbook, render: (row) => [row.date, displayName(row.type), row.ref, displayName(row.party), row.pharmacy_id ? "Apotek pilihan" : "Bersama (tidak dialokasikan)", money2.format(row.cash_in), money2.format(row.cash_out), money2.format(row.cash_in - row.cash_out), row.notes] }));
 }
 function Reports({ data, filters, setFilters }) {
+  const invalidRange = Boolean(filters.startDate && filters.endDate && filters.startDate > filters.endDate);
   const stockRows = stockReportRows(data, filters);
   const balanceRows = balanceReportRows(data, filters);
   const t = totals(data, filters);
@@ -26184,12 +26277,14 @@ function Reports({ data, filters, setFilters }) {
     ["Diretur (unit)", t.returned],
     ["Kerugian stok rusak/kedaluwarsa (Rp)", money2.format(t.stock_loss)],
     ["Laba penjualan (Rp)", money2.format(t.gross_profit)],
-    ["Pengeluaran", money2.format(t.expenses)],
+    [filters.pharmacyId ? "Pengeluaran dialokasikan ke apotek (Rp)" : "Pengeluaran usaha tercatat (Rp)", money2.format(t.expenses)],
+    ...filters.pharmacyId ? [["Pengeluaran bersama tidak dialokasikan (Rp)", money2.format(t.unallocated_expenses)]] : [],
+    [filters.pharmacyId ? "Pembayaran pemasok seluruh usaha, tidak dialokasikan (Rp)" : "Pembayaran pemasok tercatat (Rp)", money2.format(t.supplier_payments)],
     ["Laba setelah kerugian & pengeluaran (Rp)", money2.format(t.profit)],
     ["Pembayaran dikurangi HPP & pengeluaran (Rp)", money2.format(t.cash_earned)]
   ];
   const moneyRows = pharmacyMoneyRows(balanceRows, stockRows);
-  return /* @__PURE__ */ import_react7.default.createElement(import_react7.default.Fragment, null, /* @__PURE__ */ import_react7.default.createElement("section", { className: "panel" }, /* @__PURE__ */ import_react7.default.createElement("div", { className: "section-head" }, /* @__PURE__ */ import_react7.default.createElement("h3", null, "Laporan stok & tagihan"), /* @__PURE__ */ import_react7.default.createElement("div", { className: "inline" }, /* @__PURE__ */ import_react7.default.createElement("button", { onClick: () => exportMonthlyReport(filters, summary, stockRows, moneyRows) }, "CSV ringkasan"), /* @__PURE__ */ import_react7.default.createElement("button", { onClick: () => exportCsv("stock-report", stockRows, ["pharmacy", "product", "last_stock", "sent", "sold", "returned", "remaining", "inventory_value", "omzet", "modal", "modal_delivered", "modal_sold", "modal_remaining", "stock_loss", "profit"], filters) }, "CSV stok"), /* @__PURE__ */ import_react7.default.createElement("button", { onClick: () => exportCsv("balance-report", balanceRows, ["pharmacy", "inventory_value", "omzet", "modal", "modal_delivered", "modal_sold", "modal_remaining", "paid", "balance"], filters) }, "CSV tagihan"))), /* @__PURE__ */ import_react7.default.createElement("div", { className: "filters" }, /* @__PURE__ */ import_react7.default.createElement(MonthFilter, { filters, setFilters }), /* @__PURE__ */ import_react7.default.createElement(Lookup, { label: "Apotek", value: filters.pharmacyId, set: (pharmacyId) => setFilters({ ...filters, pharmacyId }), options: data.pharmacies, placeholder: "Semua apotek" }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Dari tanggal", type: "date", value: filters.startDate, set: (startDate) => setFilters({ ...filters, month: "", startDate }) }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Sampai tanggal", type: "date", value: filters.endDate, set: (endDate) => setFilters({ ...filters, month: "", endDate }) }), /* @__PURE__ */ import_react7.default.createElement("button", { className: "secondary", onClick: () => setFilters({ month: "", pharmacyId: "", startDate: "", endDate: "" }) }, "Reset filter"))), /* @__PURE__ */ import_react7.default.createElement(MetricNotes, { filters }), /* @__PURE__ */ import_react7.default.createElement("p", { className: "muted" }, "Ringkasan mencakup semua apotek; tabel mengikuti apotek pilihan. Pendapatan penjualan apotek mengikuti periode tagihan; pembayaran apotek mengikuti periode pilihan; laba penjualan mengikuti periode aktivitas. Pembayaran dikurangi HPP per apotek belum dikurangi pengeluaran dan kerugian stok."), /* @__PURE__ */ import_react7.default.createElement("section", { className: "cards" }, summary.map(([label, value]) => /* @__PURE__ */ import_react7.default.createElement(Metric, { key: label, label, value }))), /* @__PURE__ */ import_react7.default.createElement("h3", null, "Laporan stok"), /* @__PURE__ */ import_react7.default.createElement(Table, { mobileCards: false, headers: ["Apotek", "Produk", "Stok awal (unit)", "Dikirim (unit)", "Terjual (unit)", "Diretur (unit)", "Sisa stok (unit)", "Kerugian stok rusak/kedaluwarsa (Rp)"], rows: stockRows, render: (row) => [row.pharmacy, row.product, row.last_stock, row.sent, row.sold, row.returned, row.remaining, money2.format(row.stock_loss)] }), /* @__PURE__ */ import_react7.default.createElement("h3", null, "Penjualan & pembayaran apotek"), /* @__PURE__ */ import_react7.default.createElement(Table, { mobileCards: false, headers: ["Apotek", "Pendapatan penjualan (Rp)", "Pembayaran diterima (Rp)", balanceLabel(filters), "Nilai stok sebelum penjualan & retur (Rp)", "Nilai stok dikirim (harga beli, Rp)", "Laba penjualan (Rp)", "Pembayaran dikurangi HPP (Rp)"], rows: moneyRows, render: (row) => [row.pharmacy, money2.format(row.omzet), money2.format(row.paid), money2.format(row.balance), money2.format(row.modal), money2.format(row.modal_delivered), money2.format(row.profit), money2.format(row.cash_earned)] }));
+  return /* @__PURE__ */ import_react7.default.createElement(import_react7.default.Fragment, null, /* @__PURE__ */ import_react7.default.createElement("section", { className: "panel" }, /* @__PURE__ */ import_react7.default.createElement("div", { className: "section-head" }, /* @__PURE__ */ import_react7.default.createElement("h3", null, "Laporan stok & tagihan"), /* @__PURE__ */ import_react7.default.createElement("div", { className: "inline" }, /* @__PURE__ */ import_react7.default.createElement("button", { disabled: invalidRange, onClick: () => exportMonthlyReport(filters, summary, stockRows, moneyRows) }, "CSV ringkasan"), /* @__PURE__ */ import_react7.default.createElement("button", { disabled: invalidRange, onClick: () => exportCsv("stock-report", stockRows, ["pharmacy", "product", "last_stock", "sent", "sold", "returned", "remaining", "inventory_value", "omzet", "modal", "modal_delivered", "modal_sold", "modal_remaining", "stock_loss", "profit"], filters) }, "CSV stok"), /* @__PURE__ */ import_react7.default.createElement("button", { disabled: invalidRange, onClick: () => exportCsv("balance-report", balanceRows, ["pharmacy", "inventory_value", "omzet", "modal", "modal_delivered", "modal_sold", "modal_remaining", "paid", "balance"], filters) }, "CSV tagihan"))), /* @__PURE__ */ import_react7.default.createElement("div", { className: "filters" }, /* @__PURE__ */ import_react7.default.createElement(MonthFilter, { filters, setFilters }), /* @__PURE__ */ import_react7.default.createElement(Lookup, { label: "Apotek", value: filters.pharmacyId, set: (pharmacyId) => setFilters({ ...filters, pharmacyId }), options: data.pharmacies, placeholder: "Semua apotek" }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Dari tanggal", type: "date", value: filters.startDate, set: (startDate) => setFilters({ ...filters, month: "", startDate }) }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Sampai tanggal", type: "date", value: filters.endDate, set: (endDate) => setFilters({ ...filters, month: "", endDate }) }), /* @__PURE__ */ import_react7.default.createElement("button", { className: "secondary", onClick: () => setFilters({ month: "", pharmacyId: "", startDate: "", endDate: "" }) }, "Reset filter"))), invalidRange && /* @__PURE__ */ import_react7.default.createElement("div", { className: "error-panel", role: "alert" }, /* @__PURE__ */ import_react7.default.createElement("strong", null, "Rentang tanggal tidak valid."), /* @__PURE__ */ import_react7.default.createElement("span", null, "Tanggal mulai harus sama dengan atau sebelum tanggal akhir.")), /* @__PURE__ */ import_react7.default.createElement(MetricNotes, { filters }), /* @__PURE__ */ import_react7.default.createElement("p", { className: "muted" }, "Ringkasan, tabel, dan ekspor mengikuti apotek pilihan. Pendapatan penjualan dan saldo tagihan mencakup riwayat yang diperlukan sampai akhir periode; pembayaran diterima, laba penjualan, retur, dan pengeluaran mengikuti aktivitas periode. Pengeluaran bersama tidak dialokasikan saat satu apotek dipilih."), /* @__PURE__ */ import_react7.default.createElement("section", { className: "cards" }, summary.map(([label, value]) => /* @__PURE__ */ import_react7.default.createElement(Metric, { key: label, label, value }))), /* @__PURE__ */ import_react7.default.createElement("h3", null, "Laporan stok"), /* @__PURE__ */ import_react7.default.createElement(Table, { mobileCards: false, headers: ["Apotek", "Produk", "Stok awal (unit)", "Dikirim (unit)", "Terjual (unit)", "Diretur (unit)", "Sisa stok (unit)", "Kerugian stok rusak/kedaluwarsa (Rp)"], rows: stockRows, render: (row) => [row.pharmacy, row.product, row.last_stock, row.sent, row.sold, row.returned, row.remaining, money2.format(row.stock_loss)] }), /* @__PURE__ */ import_react7.default.createElement("h3", null, "Penjualan & pembayaran apotek"), /* @__PURE__ */ import_react7.default.createElement(Table, { mobileCards: false, headers: ["Apotek", "Pendapatan penjualan (Rp)", "Pembayaran diterima (Rp)", balanceLabel(filters), "Nilai stok sebelum penjualan & retur (Rp)", "Nilai stok dikirim (harga beli, Rp)", "Laba penjualan (Rp)", "Pembayaran dikurangi HPP (Rp)"], rows: moneyRows, render: (row) => [row.pharmacy, money2.format(row.omzet), money2.format(row.paid), money2.format(row.balance), money2.format(row.modal), money2.format(row.modal_delivered), money2.format(row.profit), money2.format(row.cash_earned)] }));
 }
 function pharmacyMoneyRows(balanceRows, stockRows) {
   return balanceRows.map((row) => {
@@ -26206,17 +26301,19 @@ function CrudPage({ title, form, table, search, query, setQuery, searchOptions =
 }
 function Dialog({ title, open: open2, onClose, children }) {
   const dialogRef = (0, import_react7.useRef)(null);
+  const triggerRef = (0, import_react7.useRef)(null);
   (0, import_react7.useEffect)(() => {
-    if (!open2) return;
     const dialog = dialogRef.current;
-    const trigger = document.activeElement;
-    dialog.showModal();
-    document.body.classList.add("dialog-open");
-    return () => {
+    if (open2 && !dialog.open) {
+      triggerRef.current = document.activeElement;
+      dialog.showModal();
+      document.body.classList.add("dialog-open");
+    } else if (!open2 && dialog.open) {
       dialog.close();
       document.body.classList.remove("dialog-open");
-      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
-    };
+      if (triggerRef.current?.isConnected) triggerRef.current.focus({ preventScroll: true });
+    }
+    return () => document.body.classList.remove("dialog-open");
   }, [open2]);
   function close() {
     if (!dialogRef.current?.querySelector('form[aria-busy="true"]')) onClose?.();
@@ -26234,7 +26331,6 @@ function Dialog({ title, open: open2, onClose, children }) {
       first?.focus();
     }
   }
-  if (!open2) return null;
   return (0, import_react_dom3.createPortal)(/* @__PURE__ */ import_react7.default.createElement("dialog", { ref: dialogRef, className: "dialog-panel", "aria-label": title, onKeyDown: containFocus, onCancel: (event) => {
     event.preventDefault();
     close();
@@ -26260,25 +26356,7 @@ function FormGrid({ children, onSubmit }) {
       setBusy(false);
     }
   }
-  return /* @__PURE__ */ import_react7.default.createElement("form", { className: "form-grid", "aria-busy": busy, onSubmit: save }, /* @__PURE__ */ import_react7.default.createElement("p", { className: "form-hint" }, "Kolom bertanda * wajib diisi."), /* @__PURE__ */ import_react7.default.createElement("fieldset", { disabled: busy }, children), error && /* @__PURE__ */ import_react7.default.createElement("div", { className: "error-panel", role: "alert" }, /* @__PURE__ */ import_react7.default.createElement("strong", null, "Data belum berhasil disimpan."), /* @__PURE__ */ import_react7.default.createElement("span", null, error), /* @__PURE__ */ import_react7.default.createElement("span", null, "Isian Anda tetap tersimpan di formulir. Periksa lalu coba lagi.")));
-}
-function useSubmitLock() {
-  const [saving, setSaving] = (0, import_react7.useState)(false);
-  const savingRef = (0, import_react7.useRef)(false);
-  async function submit(action, onSuccess) {
-    if (savingRef.current) return;
-    savingRef.current = true;
-    setSaving(true);
-    try {
-      const result = await action();
-      if (result?.ok) onSuccess?.(result);
-      return result;
-    } finally {
-      savingRef.current = false;
-      setSaving(false);
-    }
-  }
-  return [saving, submit];
+  return /* @__PURE__ */ import_react7.default.createElement("form", { className: "form-grid", "aria-busy": busy, onSubmit: save }, /* @__PURE__ */ import_react7.default.createElement("p", { className: "form-hint", role: "status", "aria-live": "polite" }, busy ? "Menyimpan data\u2026" : "Kolom bertanda * wajib diisi."), /* @__PURE__ */ import_react7.default.createElement("fieldset", { disabled: busy }, children), error && /* @__PURE__ */ import_react7.default.createElement("div", { className: "error-panel", role: "alert" }, /* @__PURE__ */ import_react7.default.createElement("strong", null, "Data belum berhasil disimpan."), /* @__PURE__ */ import_react7.default.createElement("span", null, error), /* @__PURE__ */ import_react7.default.createElement("span", null, "Isian Anda tetap tersimpan di formulir. Periksa lalu coba lagi.")));
 }
 function Field({ label, value, set, type = "text", required = false, wide = false, textarea = false, options = [], min: min2, max: max2, hint }) {
   const Tag = textarea ? "textarea" : "input";
@@ -26319,14 +26397,13 @@ function Lines({ label, rows, products, qtyKey, set, stockLimit }) {
   function update2(index2, patch) {
     set(rows.map((row, i) => i === index2 ? { ...row, ...patch } : row));
   }
-  return /* @__PURE__ */ import_react7.default.createElement("div", { className: "wide line-box" }, /* @__PURE__ */ import_react7.default.createElement("span", null, label), rows.map((row, index2) => /* @__PURE__ */ import_react7.default.createElement("div", { className: "line", key: index2 }, /* @__PURE__ */ import_react7.default.createElement(Lookup, { label: "Produk", value: row.product_id, set: (product_id) => update2(index2, product_id === row.product_id ? { product_id } : { product_id, purchase_price: void 0, selling_price: void 0 }), options: products, required: true }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Jumlah (unit)", type: "number", min: "1", max: stockLimit && row.product_id ? stockLimit(row, index2) : void 0, hint: stockLimit && row.product_id ? `Tersedia untuk baris ini: ${stockLimit(row, index2)} unit, setelah dikurangi baris lainnya.` : void 0, value: row[qtyKey], set: (value) => update2(index2, { [qtyKey]: value }), required: true }), /* @__PURE__ */ import_react7.default.createElement("button", { className: "secondary", type: "button", disabled: rows.length === 1, onClick: () => set(rows.filter((_row, i) => i !== index2)) }, "Hapus"))), /* @__PURE__ */ import_react7.default.createElement("button", { className: "secondary", type: "button", onClick: () => set([...rows, { product_id: "", [qtyKey]: 1 }]) }, "Tambah produk"));
+  return /* @__PURE__ */ import_react7.default.createElement("div", { className: "wide line-box" }, /* @__PURE__ */ import_react7.default.createElement("span", null, label), rows.map((row, index2) => /* @__PURE__ */ import_react7.default.createElement("div", { className: "line", key: index2 }, /* @__PURE__ */ import_react7.default.createElement(Lookup, { label: "Produk", value: row.product_id, set: (product_id) => update2(index2, product_id === row.product_id ? { product_id } : { product_id, purchase_price: void 0, selling_price: void 0 }), options: products, placeholder: "Cari produk", required: true }), /* @__PURE__ */ import_react7.default.createElement(Field, { label: "Jumlah (unit)", type: "number", min: "1", max: stockLimit && row.product_id ? stockLimit(row, index2) : void 0, hint: stockLimit && row.product_id ? `Tersedia untuk baris ini: ${stockLimit(row, index2)} unit, setelah dikurangi baris lainnya.` : void 0, value: row[qtyKey], set: (value) => update2(index2, { [qtyKey]: value }), required: true }), /* @__PURE__ */ import_react7.default.createElement("button", { className: "secondary", type: "button", disabled: rows.length === 1, onClick: () => set(rows.filter((_row, i) => i !== index2)) }, "Hapus"))), /* @__PURE__ */ import_react7.default.createElement("button", { className: "secondary", type: "button", onClick: () => set([...rows, { product_id: "", [qtyKey]: 1 }]) }, "Tambah produk"));
 }
-function Actions({ editing, clear, disabled: disabled2 = false, actionLabel }) {
-  const label = disabled2 ? "Menyimpan..." : actionLabel || (editing ? "Perbarui" : "Simpan");
-  return /* @__PURE__ */ import_react7.default.createElement("div", { className: "wide form-actions" }, /* @__PURE__ */ import_react7.default.createElement("button", { type: "submit", className: disabled2 ? "saving" : "", disabled: disabled2 }, /* @__PURE__ */ import_react7.default.createElement(Save, null), " ", /* @__PURE__ */ import_react7.default.createElement("span", null, label)), editing && /* @__PURE__ */ import_react7.default.createElement("button", { type: "button", className: "secondary", onClick: clear, disabled: disabled2 }, /* @__PURE__ */ import_react7.default.createElement(X, null), " ", /* @__PURE__ */ import_react7.default.createElement("span", null, "Batal ubah")));
+function Actions({ editing, clear, actionLabel }) {
+  return /* @__PURE__ */ import_react7.default.createElement("div", { className: "wide form-actions" }, /* @__PURE__ */ import_react7.default.createElement("button", { type: "submit" }, /* @__PURE__ */ import_react7.default.createElement(Save, null), " ", /* @__PURE__ */ import_react7.default.createElement("span", null, actionLabel || (editing ? "Perbarui" : "Simpan"))), editing && /* @__PURE__ */ import_react7.default.createElement("button", { type: "button", className: "secondary", onClick: clear }, /* @__PURE__ */ import_react7.default.createElement(X, null), " ", /* @__PURE__ */ import_react7.default.createElement("span", null, "Batal ubah")));
 }
-function RowActions({ onEdit, onDelete, name = "catatan" }) {
-  return /* @__PURE__ */ import_react7.default.createElement("div", { className: "row-actions" }, /* @__PURE__ */ import_react7.default.createElement("button", { className: "secondary icon-button", "aria-label": `Ubah ${name}`, title: `Ubah ${name}`, onClick: onEdit }, /* @__PURE__ */ import_react7.default.createElement(Pencil, null)), /* @__PURE__ */ import_react7.default.createElement(DeleteButton, { onClick: onDelete, label: `Hapus ${name}` }));
+function RowActions({ onEdit, onDelete, name = "catatan", deleteLabel = "Hapus" }) {
+  return /* @__PURE__ */ import_react7.default.createElement("div", { className: "row-actions" }, /* @__PURE__ */ import_react7.default.createElement("button", { className: "secondary icon-button", "aria-label": `Ubah ${name}`, title: `Ubah ${name}`, onClick: onEdit }, /* @__PURE__ */ import_react7.default.createElement(Pencil, null)), /* @__PURE__ */ import_react7.default.createElement(DeleteButton, { onClick: onDelete, label: `${deleteLabel} ${name}` }));
 }
 function DeleteButton({ onClick, label = "Hapus" }) {
   return /* @__PURE__ */ import_react7.default.createElement("button", { className: "danger icon-button", "aria-label": label, title: label, onClick }, /* @__PURE__ */ import_react7.default.createElement(Trash2, null));
@@ -26364,74 +26441,6 @@ function ItemList({ items }) {
 function deliveryItemsForBatch(data, batchId) {
   return data.deliveryItems.filter((item) => item.batch_id === batchId).sort((a, b) => productName(data, a.product_id).localeCompare(productName(data, b.product_id)));
 }
-async function saveProduct(item, owner_id, business_id) {
-  const action = item.id ? "update" : "create";
-  await upsert("products", { ...item, code: item.id ? item.code : await nextCode("products", "P", business_id), owner_id, business_id, purchase_price: Number(item.purchase_price), selling_price: Number(item.selling_price) });
-  await logAudit(business_id, owner_id, action, "product", item.code || item.name, { name: item.name });
-}
-async function savePharmacy(item, owner_id, business_id) {
-  const action = item.id ? "update" : "create";
-  await upsert("pharmacies", { ...item, code: item.id ? item.code : await nextCode("pharmacies", "PH", business_id), owner_id, business_id });
-  await logAudit(business_id, owner_id, action, "pharmacy", item.code || item.name, { name: item.name });
-}
-async function saveDelivery(item, owner_id, business_id, products = []) {
-  const items = mergeLines(item.items, "quantity_sent");
-  if (!items.length) throw new Error("Tambahkan setidaknya satu produk dengan jumlah lebih dari nol.");
-  const action = item.id ? "update" : "create";
-  const row = { id: item.id, owner_id: item.owner_id || owner_id, business_id, code: item.id ? item.code : await nextCode("delivery_batches", "DB", business_id), date: item.date, pharmacy_id: item.pharmacy_id, notes: item.notes };
-  const batch = item.id ? await upsert("delivery_batches", row, true) : await insertOne("delivery_batches", row);
-  if (item.id) {
-    let query = supabase.from("delivery_items").delete().eq("batch_id", batch.id);
-    if (business_id) query = query.eq("business_id", business_id);
-    const { error } = await query;
-    if (error) throw error;
-  }
-  await insertRows("delivery_items", items.map((line) => ({ owner_id: row.owner_id, business_id, batch_id: batch.id, product_id: line.product_id, quantity_sent: Number(line.quantity_sent), purchase_price: snapshotPrice(line, products, "purchase_price") })));
-  await logAudit(business_id, owner_id, action, "delivery", row.code, { date: row.date, pharmacy_id: row.pharmacy_id, lines: items.length });
-}
-async function saveSale(item, owner_id, business_id, products = []) {
-  const items = mergeLines(item.items, "quantity_sold");
-  const action = item.id ? "update" : "create";
-  const row = { id: item.id, owner_id: item.owner_id || owner_id, business_id, code: item.id ? item.code : await nextCode("sales_reports", "S", business_id), date: item.date, pharmacy_id: item.pharmacy_id, notes: item.notes };
-  const report = item.id ? await upsert("sales_reports", row, true) : await insertOne("sales_reports", row);
-  if (item.id) {
-    let query = supabase.from("sales_items").delete().eq("report_id", report.id);
-    if (business_id) query = query.eq("business_id", business_id);
-    const { error } = await query;
-    if (error) throw error;
-  }
-  await insertRows("sales_items", items.map((line) => ({ owner_id: row.owner_id, business_id, report_id: report.id, product_id: line.product_id, quantity_sold: Number(line.quantity_sold), purchase_price: snapshotPrice(line, products, "purchase_price"), selling_price: snapshotPrice(line, products, "selling_price") })));
-  await logAudit(business_id, owner_id, action, "sale", row.code, { date: row.date, pharmacy_id: row.pharmacy_id, lines: items.length });
-}
-async function saveInventoryReturn(item, owner_id, business_id, data) {
-  const quantity_returned = validateInventoryReturn(data, item);
-  const code = await nextCode("inventory_returns", "R", business_id);
-  await insertOne("inventory_returns", {
-    owner_id,
-    business_id,
-    code,
-    date: item.date,
-    pharmacy_id: item.pharmacy_id,
-    product_id: item.product_id,
-    quantity_returned,
-    reason: item.reason,
-    notes: item.notes,
-    purchase_price: snapshotPrice(item, data.products, "purchase_price")
-  });
-  await logAudit(business_id, owner_id, "create", "inventory return", code, { date: item.date, pharmacy_id: item.pharmacy_id, product_id: item.product_id, quantity_returned, reason: item.reason });
-}
-async function savePayment(item, owner_id, business_id) {
-  const action = item.id ? "update" : "create";
-  const row = { ...item, code: item.id ? item.code : await nextCode("payments", "PAY", business_id), owner_id: item.owner_id || owner_id, business_id, amount_paid: Number(item.amount_paid) };
-  if (item.id) await upsert("payments", row);
-  else await insertOne("payments", row);
-  await logAudit(business_id, owner_id, action, "payment", row.code, { date: row.date, pharmacy_id: row.pharmacy_id, amount_paid: row.amount_paid });
-}
-async function saveExpense(item, owner_id, business_id) {
-  const action = item.id ? "update" : "create";
-  await upsert("expenses", { ...item, code: item.id ? item.code : await nextCode("expenses", "E", business_id), owner_id, business_id, amount: Number(item.amount) });
-  await logAudit(business_id, owner_id, action, "expense", item.code || item.category, { category: item.category, amount: Number(item.amount) });
-}
 async function saveTeamInvite(item) {
   if (!item.business_id) throw new Error("Konfigurasi tim belum siap. Jalankan supabase/schema.sql terbaru terlebih dahulu.");
   const email = item.email.trim().toLowerCase();
@@ -26455,34 +26464,6 @@ async function saveTeamMemberName(member, display_name) {
     throw error;
   }
 }
-async function upsert(table, row, single = false) {
-  const query = supabase.from(table).upsert(row, { onConflict: row.business_id ? "business_id,code" : "owner_id,code" }).select();
-  const { data, error } = single ? await query.single() : await query;
-  if (error) throw error;
-  return single ? data : data?.[0];
-}
-async function insertRows(table, rows) {
-  if (!rows.length) return;
-  const { error } = await supabase.from(table).insert(rows);
-  if (error) throw error;
-}
-async function insertOne(table, row) {
-  const { data, error } = await supabase.from(table).insert(row).select().single();
-  if (error) throw error;
-  return data;
-}
-async function logAudit(business_id, actor_id, action, entity, record_code = "", details = {}) {
-  if (!business_id || !actor_id) return;
-  const { error } = await supabase.from("audit_logs").insert({ business_id, actor_id, action, entity, record_code, details });
-  if (error && !missingAuditSchema(error)) console.warn("Audit log failed:", error.message);
-}
-async function nextCode(table, prefix, businessId) {
-  let query = supabase.from(table).select("code");
-  if (businessId) query = query.eq("business_id", businessId);
-  const { data, error } = await query;
-  if (error) throw error;
-  return makeCode(prefix, data || []);
-}
 function mergeLines(lines, qtyKey) {
   const rows = /* @__PURE__ */ new Map();
   for (const line of lines) {
@@ -26496,32 +26477,9 @@ function mergeLines(lines, qtyKey) {
   }
   return [...rows.values()].filter((row) => row[qtyKey] > 0);
 }
-async function removeProduct(row, businessId, actorId) {
-  const used = await referenceCount("delivery_items", "product_id", row.id, businessId) + await referenceCount("sales_items", "product_id", row.id, businessId) + await referenceCount("inventory_returns", "product_id", row.id, businessId);
-  if (used) throw new Error("Produk tidak dapat dihapus karena sudah digunakan dalam pengiriman, penjualan, atau retur. Nama dan catatannya masih dapat diubah.");
-  await remove("products", row.id, "product");
-  await logAudit(businessId, actorId, "delete", "product", row.code, { name: row.name });
-}
-async function removePharmacy(row, businessId, actorId) {
-  const used = await referenceCount("delivery_batches", "pharmacy_id", row.id, businessId) + await referenceCount("sales_reports", "pharmacy_id", row.id, businessId) + await referenceCount("inventory_returns", "pharmacy_id", row.id, businessId) + await referenceCount("payments", "pharmacy_id", row.id, businessId);
-  if (used) throw new Error("Apotek tidak dapat dihapus karena sudah digunakan dalam pengiriman, penjualan, retur, atau pembayaran. Nama dan catatannya masih dapat diubah.");
-  await remove("pharmacies", row.id, "pharmacy");
-  await logAudit(businessId, actorId, "delete", "pharmacy", row.code, { name: row.name });
-}
-async function referenceCount(table, column, value, businessId) {
-  let query = supabase.from(table).select("id", { count: "exact", head: true }).eq(column, value);
-  if (businessId) query = query.eq("business_id", businessId);
-  const { count, error } = await query;
-  if (error) throw error;
-  return count || 0;
-}
 async function remove(table, id, label = "record") {
   if (!confirm(`Hapus ${displayName(label)} ini?`)) throw new Error("Penghapusan dibatalkan.");
   const { error } = await supabase.from(table).delete().eq("id", id);
-  if (error) throw error;
-}
-async function deleteWhere(table, column, value) {
-  const { error } = await supabase.from(table).delete().eq(column, value);
   if (error) throw error;
 }
 async function removeTeamMember(member, currentUserId) {
@@ -26530,62 +26488,44 @@ async function removeTeamMember(member, currentUserId) {
   const { error } = await supabase.from("business_members").delete().eq("business_id", member.business_id).eq("user_id", member.user_id);
   if (error) throw error;
 }
-async function removeDelivery(row, actorId) {
-  await remove("delivery_batches", row.id, "delivery");
-  await logAudit(row.business_id, actorId, "delete", "delivery", row.code, { date: row.date, pharmacy_id: row.pharmacy_id });
+function voidRecord(kind, row, run) {
+  if (!confirm(`Batalkan ${displayName(kind.replace("_", " "))} ${row.code || "ini"}? Catatan lama tetap tersimpan di riwayat.`)) return;
+  return run(() => voidDocument(kind, row), "Catatan dibatalkan.");
 }
-async function removeSaleItem(item, actorId) {
-  await remove("sales_items", item.id, "sale");
-  await logAudit(item.business_id, actorId, "delete", "sale item", item.code || "", { report_id: item.report_id, product_id: item.product_id, quantity_sold: item.quantity_sold });
-  if (!await referenceCount("sales_items", "report_id", item.report_id, item.business_id)) {
-    await deleteWhere("sales_reports", "id", item.report_id);
-  }
-}
-async function removeInventoryReturn(row, actorId) {
-  await remove("inventory_returns", row.id, "inventory return");
-  await logAudit(row.business_id, actorId, "delete", "inventory return", row.code, { date: row.date, pharmacy_id: row.pharmacy_id, product_id: row.product_id, quantity_returned: row.quantity_returned, reason: row.reason });
-}
-async function removePayment(row, actorId) {
-  await remove("payments", row.id, "payment");
-  await logAudit(row.business_id, actorId, "delete", "payment", row.code, { date: row.date, pharmacy_id: row.pharmacy_id, amount_paid: row.amount_paid });
-}
-async function removeExpense(row, actorId) {
-  await remove("expenses", row.id, "expense");
-  await logAudit(row.business_id, actorId, "delete", "expense", row.code, { category: row.category, amount: row.amount });
+function removeMaster(kind, row, run) {
+  if (!confirm(`Hapus ${displayName(kind)} ${row.name}?`)) return;
+  return run(() => deleteMasterRecord(kind, row), `${displayName(kind)} dihapus.`);
 }
 function blankProduct(data) {
-  return { code: makeCode("P", data.products), name: "", supplier_name: "", purchase_price: "", selling_price: "", notes: "" };
+  return { request_id: newRequestId(), code: makeCode("P", data.products), name: "", supplier_name: "", purchase_price: "", selling_price: "", notes: "" };
 }
 function blankPharmacy(data) {
-  return { code: makeCode("PH", data.pharmacies), name: "", address: "", contact_person: "", phone_number: "", notes: "" };
+  return { request_id: newRequestId(), code: makeCode("PH", data.pharmacies), name: "", address: "", contact_person: "", phone_number: "", notes: "" };
 }
 function blankDelivery(data, pharmacy_id = "") {
-  return { code: makeCode("DB", data.deliveryBatches), date: today(), pharmacy_id, notes: "", items: [{ product_id: "", quantity_sent: 1 }] };
+  return { request_id: newRequestId(), code: makeCode("DB", data.deliveryBatches), date: today(), pharmacy_id, notes: "", items: [{ product_id: "", quantity_sent: 1 }] };
 }
 function blankSale(data, pharmacy_id = "") {
-  return { code: makeCode("S", data.salesReports), date: today(), pharmacy_id, notes: "", items: [{ product_id: "", quantity_sold: 1 }] };
+  return { request_id: newRequestId(), code: makeCode("S", data.salesReports), date: today(), pharmacy_id, notes: "", items: [{ product_id: "", quantity_sold: 1 }] };
 }
 function blankInventoryReturn(data, pharmacy_id = "") {
-  return { code: makeCode("R", data.inventoryReturns), date: today(), pharmacy_id, product_id: "", quantity_returned: 1, reason: "", notes: "" };
+  return { request_id: newRequestId(), code: makeCode("R", data.inventoryReturns), date: today(), pharmacy_id, product_id: "", quantity_returned: 1, reason: "", notes: "" };
 }
 function blankPayment(data, pharmacy_id = "") {
-  return { code: makeCode("PAY", data.payments), date: today(), pharmacy_id, amount_paid: "", notes: "" };
+  return { request_id: newRequestId(), code: makeCode("PAY", data.payments), date: today(), pharmacy_id, amount_paid: "", notes: "" };
 }
 function blankExpense(data) {
-  return { code: makeCode("E", data.expenses), date: today(), category: "", amount: "", notes: "" };
+  return { request_id: newRequestId(), code: makeCode("E", data.expenses), date: today(), category: "", amount: "", notes: "" };
+}
+function blankSupplierPayment(data) {
+  return { request_id: newRequestId(), code: makeCode("SPAY", data.supplierPayments), date: today(), amount: "", supplier: "", reference: "", notes: "" };
 }
 function deliveryForEdit(data, batch) {
-  return { ...batch, items: deliveryItemsForBatch(data, batch.id).map((item) => ({ product_id: item.product_id, quantity_sent: item.quantity_sent, purchase_price: item.purchase_price })) };
+  return { ...batch, request_id: newRequestId(), items: deliveryItemsForBatch(data, batch.id).map((item) => ({ product_id: item.product_id, quantity_sent: item.quantity_sent, purchase_price: item.purchase_price })) };
 }
 function saleForEdit(data, sale) {
   const report = data.salesReports.find((row) => row.id === sale.report_id) || {};
-  return { ...report, items: data.salesItems.filter((item) => item.report_id === sale.report_id).map((item) => ({ product_id: item.product_id, quantity_sold: item.quantity_sold, purchase_price: item.purchase_price, selling_price: item.selling_price })) };
-}
-function snapshotPrice(line, products, key) {
-  return line[key] == null ? Number(products.find((product) => product.id === line.product_id)?.[key] || 0) : Number(line[key] || 0);
-}
-function stockAt(data, pharmacy_id, product_id) {
-  return availableStock(data, pharmacy_id, product_id);
+  return { ...report, request_id: newRequestId(), items: data.salesItems.filter((item) => item.report_id === sale.report_id).map((item) => ({ product_id: item.product_id, quantity_sold: item.quantity_sold, purchase_price: item.purchase_price, selling_price: item.selling_price })) };
 }
 function includes(row, query) {
   return !query || Object.values(row).join(" ").toLowerCase().includes(query.toLowerCase());
@@ -26639,8 +26579,7 @@ function saleCode(data, row) {
 }
 function exportCsv(name, rows, keys, filters) {
   const headings = keys.map((key) => exportHeading(key, filters, name === "balance-report"));
-  const csv = [headings.map((heading) => JSON.stringify(heading)).join(","), ...rows.map((row) => keys.map((key) => JSON.stringify(row[key] ?? "")).join(","))].join("\r\n");
-  downloadFile(`${name}-${today()}.csv`, csv, "text/csv");
+  downloadFile(`${name}-${today()}.csv`, serializeCsv([headings, ...rows.map((row) => keys.map((key) => row[key] ?? ""))]), "text/csv;charset=utf-8");
 }
 function exportMonthlyReport(filters, summary, stockRows, moneyRows) {
   const month = reportPeriod(filters);
@@ -26662,7 +26601,7 @@ function exportMonthlyReport(filters, summary, stockRows, moneyRows) {
     ["Apotek", "Pendapatan penjualan (Rp)", "Pembayaran diterima (Rp)", balanceLabel(filters), "Nilai stok sebelum penjualan & retur (Rp)", "Nilai stok dikirim (harga beli, Rp)", "Laba penjualan (Rp)", "Pembayaran dikurangi HPP (Rp)"],
     ...moneyRows.map((row) => [row.pharmacy, row.omzet, row.paid, row.balance, row.modal, row.modal_delivered, row.profit, row.cash_earned])
   ];
-  downloadFile(`period-report-${filters.month || today()}.csv`, lines.map((row) => row.map((cell) => JSON.stringify(cell ?? "")).join(",")).join("\r\n"), "text/csv");
+  downloadFile(`period-report-${filters.month || today()}.csv`, serializeCsv(lines), "text/csv;charset=utf-8");
 }
 function auditDetails(details) {
   if (!details || typeof details !== "object") return "";
@@ -26691,6 +26630,9 @@ function friendlySupabaseError(error) {
   if (/email not confirmed/i.test(text)) return messages.email_not_confirmed;
   if (/failed to fetch|networkerror|network request failed/i.test(text)) return "Koneksi gagal. Periksa jaringan lalu coba lagi.";
   if (/does not belong to this business/i.test(text)) return "Produk atau apotek tidak termasuk dalam usaha ini.";
+  if (/stock would become negative on the transaction date/i.test(text)) return "Transaksi membuat stok negatif pada tanggal tersebut. Periksa tanggal dan jumlah.";
+  if (/owner access required|do not have access to this business|authentication required/i.test(text)) return "Anda tidak memiliki izin untuk tindakan ini.";
+  if (/request identifier.*different payload/i.test(text)) return "Permintaan ini sudah digunakan untuk data yang berbeda. Muat ulang lalu coba lagi.";
   const returnLimit = text.match(/^Only ([\d.-]+) item\(s\) are available to return\./);
   if (returnLimit) return `Hanya ${returnLimit[1]} unit yang tersedia untuk diretur.`;
   if (/not found|does not exist|Could not find/i.test(text)) {
@@ -26704,10 +26646,7 @@ function missingInviteSchema(error) {
 function missingNameSchema(error) {
   return /display_name/i.test(error?.message || String(error));
 }
-function missingAuditSchema(error) {
-  return /audit_logs/i.test(error?.message || String(error));
-}
-var previewData = { "products": [{ "id": "p", "code": "P001", "name": "Produk herbal contoh dengan nama yang panjang", "purchase_price": 1e4, "selling_price": 18e3 }], "pharmacies": [{ "id": "a", "code": "A001", "name": "Apotek contoh dengan nama yang cukup panjang" }], "deliveryBatches": [{ "id": "d", "code": "D001", "date": "2026-08-01", "pharmacy_id": "a" }], "deliveryItems": [{ "id": "di", "batch_id": "d", "product_id": "p", "quantity_sent": 20, "purchase_price": 1e4 }], "salesReports": [{ "id": "s", "code": "S001", "date": "2026-09-02", "pharmacy_id": "a" }], "salesItems": [{ "id": "si", "report_id": "s", "product_id": "p", "quantity_sold": 3, "purchase_price": 1e4, "selling_price": 18e3 }], "inventoryReturns": [{ "id": "r", "code": "R001", "pharmacy_id": "a", "product_id": "p", "date": "2026-09-03", "quantity_returned": 1, "purchase_price": 1e4, "reason": "damaged" }], "payments": [{ "id": "pay", "code": "PAY001", "pharmacy_id": "a", "date": "2026-08-15", "amount_paid": 6e4 }], "expenses": [{ "id": "e", "code": "E001", "date": "2026-09-04", "amount": 5e3, "category": "Gasoline" }], "businessMembers": [], "businessInvites": [], "auditLogs": [] };
+var previewData = { "products": [{ "id": "p", "code": "P001", "name": "Produk herbal contoh dengan nama yang panjang", "purchase_price": 1e4, "selling_price": 18e3 }], "pharmacies": [{ "id": "a", "code": "A001", "name": "Apotek contoh dengan nama yang cukup panjang" }], "deliveryBatches": [{ "id": "d", "code": "D001", "date": "2026-08-01", "pharmacy_id": "a" }], "deliveryItems": [{ "id": "di", "batch_id": "d", "product_id": "p", "quantity_sent": 20, "purchase_price": 1e4 }], "salesReports": [{ "id": "s", "code": "S001", "date": "2026-09-02", "pharmacy_id": "a" }], "salesItems": [{ "id": "si", "report_id": "s", "product_id": "p", "quantity_sold": 3, "purchase_price": 1e4, "selling_price": 18e3 }], "inventoryReturns": [{ "id": "r", "code": "R001", "pharmacy_id": "a", "product_id": "p", "date": "2026-09-03", "quantity_returned": 1, "purchase_price": 1e4, "reason": "damaged" }], "payments": [{ "id": "pay", "code": "PAY001", "pharmacy_id": "a", "date": "2026-08-15", "amount_paid": 6e4 }], "supplierPayments": [], "expenses": [{ "id": "e", "code": "E001", "date": "2026-09-04", "amount": 5e3, "category": "Gasoline" }], "businessMembers": [], "businessInvites": [], "auditLogs": [] };
 function Preview() {
   const [page, setPage] = (0, import_react7.useState)("Dashboard");
   const [filters, setFilters] = (0, import_react7.useState)({ month: "2026-09" });
@@ -26719,7 +26658,7 @@ function Preview() {
   }, [theme]);
   const noop4 = () => {
   };
-  const pages = { Dashboard, Products, Pharmacies, Inventory, Movements: InventoryMovements, Deliveries, Sales, Returns: InventoryReturns, Payments, Expenses, Finance, Reports, Team, Audit };
+  const pages = { Dashboard, Products, Pharmacies, Inventory, Movements: InventoryMovements, Deliveries, Sales, Returns: InventoryReturns, Payments, SupplierPayments, Expenses, Finance, Reports, Team, Audit };
   const Component = pages[page];
   const props = { data: previewData, filters, setFilters, insight, setInsight, userId: "owner", userEmail: "contoh@example.test", businessId: "b", canDelete: true, showCreator: true, openPharmacy: setPharmacyId, openQuick: setPage, run: async () => ({ ok: false, error: new Error("Pratinjau saja; data tidak disimpan.") }) };
   return /* @__PURE__ */ import_react7.default.createElement("div", { className: "app" }, /* @__PURE__ */ import_react7.default.createElement(AppSidebar, { user: { email: "contoh@example.test" }, tabs: ownerTabs, activeTab: page, setActiveTab: setPage }), /* @__PURE__ */ import_react7.default.createElement("main", { className: "content", id: "workspace", tabIndex: -1 }, /* @__PURE__ */ import_react7.default.createElement(Topbar, { activeTab: page, hasData: true, theme, toggleTheme: () => setTheme(theme === "light" ? "dark" : "light") }), /* @__PURE__ */ import_react7.default.createElement("p", { className: "muted" }, "Pratinjau Bahasa Indonesia menggunakan data contoh."), /* @__PURE__ */ import_react7.default.createElement(Component, { ...props }), pharmacyId && /* @__PURE__ */ import_react7.default.createElement(Dialog, { title: "Detail apotek", open: true, onClose: () => setPharmacyId("") }, /* @__PURE__ */ import_react7.default.createElement(PharmacyDetail, { ...props, pharmacyId, Table, Metric }))));
