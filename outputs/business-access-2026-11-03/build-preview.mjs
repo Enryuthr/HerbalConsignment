@@ -1,0 +1,11 @@
+import { build } from "esbuild";
+import { writeFileSync, mkdirSync, copyFileSync, readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const folder = fileURLToPath(new URL("./", import.meta.url));
+mkdirSync(`${folder}assets`, { recursive: true });
+await build({ entryPoints: [`${root}src/main.jsx`], bundle: true, format: "esm", platform: "browser", outfile: `${folder}assets/preview.js`, loader: { ".css": "empty" }, define: { "process.env.NODE_ENV": '"production"', "import.meta.env": '{"PROD":true}' }, plugins: [{ name: "synthetic-supabase", setup(builder) { builder.onResolve({ filter: /(?:^|\/)supabase\.js$/ }, () => ({ path: `${folder}fake-supabase.js` })); } }] });
+copyFileSync(`${root}dist/assets/${readdirSync(`${root}dist/assets`).find((file) => file.endsWith(".css"))}`, `${folder}assets/preview.css`);
+writeFileSync(`${folder}index.html`, '<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FIFA Herbal — pemeriksaan data contoh</title><link rel="stylesheet" href="/assets/preview.css"></head><body><div id="root"></div><script type="module" src="/assets/preview.js"></script></body></html>');
+copyFileSync(`${root}public/sw.js`, `${folder}sw.js`);
+console.log("Built actual app and transaction flows against the local synthetic backend only.");

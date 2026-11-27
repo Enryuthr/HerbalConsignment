@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { availableStock, balanceReportRows, dashboardInsight, financeCashbookRows, inventoryMovementRows, inventoryReturnLoss, stockReportRows, totals, validateInventoryReturn } from "../src/reports.js";
+import { availableStock, balanceReportRows, dashboardInsight, financeCashbookRows, inventoryMovementRows, inventoryReturnLoss, pharmacyStock, stockReportRows, totals, validateInventoryReturn } from "../src/reports.js";
 
 const data = {
   products: [{ id: "p1", code: "P001", name: "Oil", purchase_price: 10000, selling_price: 15000 }],
@@ -52,6 +52,8 @@ assert.equal(total.gross_profit, 20000);
 assert.equal(total.omzet, 60000);
 assert.equal(total.paid, 30000);
 assert.equal(total.unpaid, -10000);
+assert.equal(total.outstanding, 0);
+assert.equal(total.credits, 10000);
 assert.equal(total.expenses, 5000);
 assert.equal(total.supplier_payments, 20000);
 assert.equal(total.profit, -5000);
@@ -75,7 +77,11 @@ assert.equal(movements[2].type, "Delivery");
 assert.equal(movements[2].qty_in, 5);
 assert.equal(inventoryMovementRows(data, { ...filters, productId: "missing" }).length, 0);
 assert.equal(availableStock(data, "ph1", "p1"), 7);
+assert.equal(availableStock(data, "ph1", "p1", "2026-05-19"), 0);
+assert.equal(pharmacyStock(data, "ph1", "2026-05-25").get("p1"), 8);
+assert.equal(pharmacyStock(data, "other", "2026-06-12").size, 0);
 assert.equal(validateInventoryReturn(data, { pharmacy_id: "ph1", product_id: "p1", quantity_returned: 7 }), 7);
+assert.throws(() => validateInventoryReturn(data, { pharmacy_id: "ph1", product_id: "p1", date: "2026-05-19", quantity_returned: 1 }), /Hanya 0 unit/);
 assert.throws(() => validateInventoryReturn(data, { pharmacy_id: "ph1", product_id: "p1", quantity_returned: 8 }), /Hanya 7 unit yang tersedia untuk diretur/);
 assert.equal(inventoryReturnLoss(data, { product_id: "p1", quantity_returned: 2, reason: "expired", purchase_price: 10000 }), 20000);
 assert.equal(inventoryReturnLoss(data, { product_id: "p1", quantity_returned: 2, reason: "restocked", purchase_price: 10000 }), 0);
@@ -117,6 +123,27 @@ assert.equal(repricedTotal.profit, -5000);
 assert.equal(repricedTotal.cash_earned, -15000);
 assert.equal(repricedBalance.paid, 30000);
 assert.equal(repricedBalance.balance, -10000);
+
+const mixedCosts = {
+  ...data,
+  deliveryBatches: [{ id: "first", date: "2026-06-01", pharmacy_id: "ph1" }],
+  deliveryItems: [{ id: "first-item", batch_id: "first", product_id: "p1", quantity_sent: 5, purchase_price: 10000, expires_on: "2027-02-01" }],
+  salesReports: [data.salesReports[1]],
+  salesItems: [{ ...data.salesItems[1], purchase_price: 15000, selling_price: 18000 }],
+  inventoryReturns: [],
+};
+const closing = stockReportRows(mixedCosts, filters)[0];
+assert.equal(closing.remaining, 1);
+assert.equal(closing.modal_remaining, 10000, "A cost change cannot turn one remaining unit into negative purchase value");
+assert.equal(closing.modal_sold, 60000, "HPP stays tied to the saved sale price snapshot");
+mixedCosts.deliveryBatches.push({ id: "sooner", date: "2026-06-02", pharmacy_id: "ph1" });
+mixedCosts.deliveryItems.push({ id: "second-item", batch_id: "sooner", product_id: "p1", quantity_sent: 2, purchase_price: 20000, expires_on: "2027-01-01" });
+mixedCosts.inventoryReturns.push({ id: "return", date: "2026-06-11", pharmacy_id: "ph1", product_id: "p1", quantity_returned: 1, reason: "damaged", purchase_price: 15000 });
+const July = stockReportRows(mixedCosts, { month: "2026-07" })[0];
+assert.equal(July.last_stock, 2);
+assert.equal(July.modal, 20000);
+assert.equal(July.modal_remaining, 20000, "The earliest-expiry lot is consumed before the older delivery");
+assert.equal(totals(mixedCosts, { startDate: "2026-06-10", endDate: "2026-06-11" }).modal_remaining, -70000, "Custom ranges retain net stock movement");
 
 const monthlyProfitData = {
   ...repricedData,

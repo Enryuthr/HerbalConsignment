@@ -9,6 +9,7 @@ import {
   Building2,
   CircleDollarSign,
   ClipboardList,
+  Copy,
   LayoutDashboard,
   Leaf,
   LogOut,
@@ -27,10 +28,15 @@ import {
   X,
 } from "lucide-react";
 import { hasSupabaseConfig, supabase } from "./supabase.js";
-import { deleteMasterRecord, saveDelivery, saveInventoryReturn, saveMasterRecord, saveMoneyRecord, saveSale, voidDocument } from "./data.js";
+import { deleteMasterRecord, pendingWrites, setWriteContext, saveDelivery, saveInventoryReturn, saveMasterRecord, saveMoneyRecord, saveSale, voidDocument } from "./data.js";
+import { queuedDraft } from "./outbox.js";
+import { clearOfflineSnapshot, loadOfflineSnapshot, offlineDataForRole, saveOfflineSnapshot } from "./offlineSnapshot.js";
+import { DailyHome, OwnerControls, CollectionsPage, SaveConfirmation } from "./BusinessTools.jsx";
+import { recentPharmacies, rememberPharmacy, stepQuantity, receiptReference, confirmedReceipt, lastDeliveryTemplate } from "./dailyWorkflow.js";
+import { createAppNavigation, returnToStart } from "./navigation.js";
 import { serializeCsv } from "./csv.js";
 import {
-  availableStock,
+  pharmacyStock,
   balanceReportRows,
   dashboardOverview,
   deliveries,
@@ -55,24 +61,31 @@ import { DashboardTrend, DashboardRanking, dashboardMonthLabel } from "./Dashboa
 
 const THEME_KEY = "herbal_theme";
 const FormDraftScope = React.createContext("");
+const PageVisibility = React.createContext(true);
 const digitsOnly = (value) => String(value ?? "").replace(/\D/g, "");
 const newRequestId = () => globalThis.crypto?.randomUUID?.() || "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (char) => {
   const value = Math.random() * 16 | 0;
   return (char === "x" ? value : (value & 3) | 8).toString(16);
 });
-const APP_VERSION = "2026-10-19.3";
+const APP_VERSION = "2026-11-27.1";
 const money = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
 const numbers = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 });
-const ownerTabs = ["Dashboard", "Products", "Pharmacies", "Inventory", "Movements", "Deliveries", "Sales", "Returns", "Payments", "SupplierPayments", "Expenses", "Finance", "Reports", "Team", "Audit"];
-const salespersonTabs = ["Inventory", "Movements", "Deliveries", "Sales", "Returns", "Payments"];
+const ownerTabs = ["Start", "Dashboard", "Products", "Pharmacies", "Inventory", "Movements", "Deliveries", "Sales", "Returns", "Payments", "Collections", "SupplierPayments", "Expenses", "Finance", "Reports", "Controls", "Team", "Audit"];
+const salespersonTabs = ["Start", "Inventory", "Movements", "Deliveries", "Sales", "Returns", "Payments", "Collections"];
+const primaryTabs = ["Start", "Deliveries", "Sales", "Payments"];
+const primaryTabLabel = (tab) => ({ Start: "Mulai", Deliveries: "Pengiriman", Sales: "Penjualan", Payments: "Pembayaran", Inventory: "Stok" }[tab] || displayName(tab));
+const mobileTabLabels = { Deliveries: "Kirim", Sales: "Jual", Payments: "Bayar" };
 const navGroups = [
-  { label: "Ringkasan", tabs: ["Dashboard"] },
+  { label: "Ringkasan", tabs: ["Start", "Dashboard"] },
   { label: "Data utama", tabs: ["Products", "Pharmacies"] },
   { label: "Transaksi", tabs: ["Inventory", "Movements", "Deliveries", "Sales", "Returns"] },
-  { label: "Finance", tabs: ["Payments", "SupplierPayments", "Expenses", "Finance", "Reports"] },
-  { label: "Administrasi", tabs: ["Team", "Audit"] },
+  { label: "Finance", tabs: ["Payments", "Collections", "SupplierPayments", "Expenses", "Finance", "Reports"] },
+  { label: "Administrasi", tabs: ["Controls", "Team", "Audit"] },
 ];
 const tabIcons = {
+  Start: Building2,
+  Collections: WalletCards,
+  Controls: ClipboardList,
   Dashboard: LayoutDashboard,
   Products: Package,
   Pharmacies: Building2,
@@ -95,6 +108,7 @@ const inventoryStatusOptions = [{ id: "all", name: "Semua status" }, { id: "empt
 const inventorySortOptions = [{ id: "lowest", name: "Jumlah terendah" }, { id: "highest", name: "Jumlah tertinggi" }];
 const expenseCategoryOptions = ["Gasoline", "Hospitality", "Food & Drink"].map((name) => ({ id: name, name: displayName(name) }));
 const teamRoleOptions = [{ id: "salesperson", name: "Staf penjualan" }, { id: "owner", name: "Pemilik" }];
+const sharedUi = { Table, Lookup, Field, FormGrid, Actions, useFormDraft, newRequestId, downloadFile };
 
 function App() {
   const [session, setSession] = useState(null);
@@ -112,11 +126,10 @@ function App() {
 
   useEffect(() => {
     if (!supabase) return;
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
+    const { data } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
       setAuthReady(true);
     });
-    const { data } = supabase.auth.onAuthStateChange((_event, nextSession) => setSession(nextSession));
     return () => data.subscription.unsubscribe();
   }, []);
 
@@ -139,21 +152,28 @@ function initialTheme() {
 }
 
 function Tracker({ user, theme, toggleTheme }) {
-  const [route, setRoute] = useState(() => new URLSearchParams(location.hash.slice(1)));
-  const activeTab = route.get("page") || "Dashboard";
+  const navigation = useRef(null);
+  if (!navigation.current) navigation.current = createAppNavigation(window);
+  const [route, setRoute] = useState(() => navigation.current.read());
+  const activeTab = route.get("page") || "Start";
   const detailPharmacyId = route.get("pharmacy") || "";
   function navigate(tab, pharmacyId = "") {
     const next = new URLSearchParams({ page: tab });
     if (pharmacyId) next.set("pharmacy", pharmacyId);
-    location.hash = next.toString();
+    navigation.current.go(next);
     setRoute(next);
   }
   const setActiveTab = (tab) => navigate(tab);
-  const openPharmacy = (id) => navigate("Pharmacies", id);
+  const openPharmacy = (id) => navigate(role === "salesperson" ? activeTab : "Pharmacies", id);
   useEffect(() => {
-    const syncRoute = () => setRoute(new URLSearchParams(location.hash.slice(1)));
+    const syncRoute = () => setRoute(navigation.current.read());
+    const goHome = () => navigate("Start");
+    const openDialog = () => navigation.current.openDialog();
     window.addEventListener("hashchange", syncRoute);
-    return () => window.removeEventListener("hashchange", syncRoute);
+    window.addEventListener("popstate", syncRoute);
+    window.addEventListener("herbal-go-home", goHome);
+    window.addEventListener("herbal-dialog-open", openDialog);
+    return () => { window.removeEventListener("hashchange", syncRoute); window.removeEventListener("popstate", syncRoute); window.removeEventListener("herbal-go-home", goHome); window.removeEventListener("herbal-dialog-open", openDialog); };
   }, []);
   const [data, setData] = useState(emptyData());
   const [business, setBusiness] = useState(null);
@@ -161,44 +181,107 @@ function Tracker({ user, theme, toggleTheme }) {
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
   const [loadError, setLoadError] = useState("");
+  const [accessRequired, setAccessRequired] = useState(false);
+  const [creatingBusiness, setCreatingBusiness] = useState(false);
+  const businessCreation = useRef(false);
   const [filters, setFilters] = useState({ month: today().slice(0, 7), pharmacyId: "", productId: "", startDate: "", endDate: "" });
+  const [reportFilters, setReportFilters] = useState(() => ({ month: today().slice(0, 7), pharmacyId: "", startDate: "", endDate: "" }));
   const [quickPharmacyId, setQuickPharmacyId] = useState("");
+  const [recentPharmacyIds, setRecentPharmacyIds] = useState([]);
   const [quickAction, setQuickAction] = useState({ tab: "", key: 0 });
+  const [connectionOnline, setConnectionOnline] = useState(() => navigator.onLine !== false);
+  const [cachedAt, setCachedAt] = useState(0);
+  const [dataReady, setDataReady] = useState(false);
+  const [writeNotice, setWriteNotice] = useState(null);
+  const [pendingEntries, setPendingEntries] = useState([]);
+  const [pendingError, setPendingError] = useState("");
+  const [syncing, setSyncing] = useState(false);
+  const [pharmacyPreferenceScope, setPharmacyPreferenceScope] = useState("");
+  const loadedData = useRef(false);
   const contextRef = useRef(null);
   const refreshSerial = useRef(0);
   const refreshing = useRef(false);
   const ownerVisibleTabs = business?.id ? ownerTabs : ownerTabs.filter((tab) => tab !== "Team");
   const visibleTabs = role ? (role === "salesperson" ? salespersonTabs : ownerVisibleTabs) : [];
   const isOwner = role === "owner";
+  const writeScope = business?.id ? `${user.id}:${business.id}` : "";
 
   async function refresh({ quiet = false } = {}) {
     if (quiet && refreshing.current) return;
+    const startedAt = Date.now();
     const serial = ++refreshSerial.current;
     refreshing.current = true;
     if (!quiet) setLoading(true);
     try {
       const cachedContext = contextRef.current;
-      const context = cachedContext && Date.now() - cachedContext.loadedAt < 300000 ? cachedContext : { ...await loadBusinessContext(user), loadedAt: Date.now() };
-      contextRef.current = context;
-      const nextData = normalizeData(await loadAll(context.business?.id, context.role));
+      const context = cachedContext && !cachedContext.accessDenied && Date.now() - cachedContext.loadedAt < 300000 ? cachedContext : { ...await loadBusinessContext(user, cachedContext?.business?.id), loadedAt: Date.now() };
       if (serial !== refreshSerial.current) return;
-      setBusiness(context.business);
-      setRole(context.role);
+      contextRef.current = context;
+      setAccessRequired(false);
+      const { context: checkedContext, data: nextData } = await loadCurrentData(context, user.id);
+      if (serial !== refreshSerial.current) return;
+      contextRef.current = checkedContext;
+      setBusiness(checkedContext.business);
+      setRole(checkedContext.role);
       setData(nextData);
+      setWriteNotice((current) => current?.awaitingRefresh && Date.parse(current.receipt?.savedAt) <= startedAt ? { ...current, awaitingRefresh: false } : current);
+      setWriteContext(user.id, checkedContext.business?.id);
+      setCachedAt(0);
+      loadedData.current = true;
+      setDataReady(true);
       setLoadError("");
+      setMessage("");
+      if (cachedContext?.role === "owner" && checkedContext.role === "salesperson") toast(setMessage, "Akses berubah. Hanya pemilik yang dapat mengubah catatan.");
+      void saveOfflineSnapshot(user.id, checkedContext, nextData);
+      return nextData;
     } catch (error) {
+      if (serial !== refreshSerial.current) return;
+      if (error?.code === "business_access_required") {
+        contextRef.current = { ...contextRef.current, accessDenied: true };
+        setAccessRequired(true); setDataReady(false); loadedData.current = false;
+        setBusiness(null); setRole(""); setData(emptyData()); setCachedAt(0); setWriteNotice(null);
+        setQuickAction({ tab: "", key: 0 }); setQuickPharmacyId(""); setRecentPharmacyIds([]); setPharmacyPreferenceScope("");
+        setFilters((current) => ({ ...current, pharmacyId: "", productId: "" }));
+        setReportFilters((current) => ({ ...current, pharmacyId: "" }));
+        setPendingEntries([]); setPendingError(""); setWriteContext("", "");
+        await clearOfflineSnapshot(user.id);
+        if (serial !== refreshSerial.current) return;
+      } else if (!loadedData.current) {
+        const cached = await loadOfflineSnapshot(user.id, contextRef.current);
+        if (serial !== refreshSerial.current) return;
+        if (cached) {
+          setBusiness(cached.business); setRole(cached.role); setData(normalizeData(cached.data)); setCachedAt(cached.savedAt);
+          setWriteContext(user.id, cached.business.id); loadedData.current = true; setDataReady(true);
+        }
+      } else if (contextRef.current?.role === "salesperson") {
+        setRole("salesperson"); setData((current) => offlineDataForRole(current, "salesperson", user.id));
+        await loadOfflineSnapshot(user.id, contextRef.current);
+        if (serial !== refreshSerial.current) return;
+      }
       setLoadError(friendlySupabaseError(error));
-      toast(setMessage, friendlySupabaseError(error));
     } finally {
       if (serial === refreshSerial.current) refreshing.current = false;
-      if (!quiet) setLoading(false);
+      if (!quiet && serial === refreshSerial.current) setLoading(false);
     }
+  }
+
+  async function createOwnBusiness() {
+    if (businessCreation.current) return;
+    businessCreation.current = true; setCreatingBusiness(true);
+    try {
+      contextRef.current = { ...await createBusinessContext(user), loadedAt: Date.now() };
+      await refresh();
+    } catch (error) { setLoadError(friendlySupabaseError(error)); }
+    finally { businessCreation.current = false; setCreatingBusiness(false); }
   }
 
   useEffect(() => {
     setData(emptyData());
     setBusiness(null);
     setRole("");
+    setQuickPharmacyId(""); setRecentPharmacyIds([]); setPharmacyPreferenceScope(""); setWriteNotice(null);
+    setWriteContext("", "");
+    loadedData.current = false; setDataReady(false); setCachedAt(0);
     contextRef.current = null;
     refresh();
     const sync = () => refresh({ quiet: true });
@@ -207,10 +290,51 @@ function Tracker({ user, theme, toggleTheme }) {
       if (!document.hidden) sync();
     }, 30000);
     return () => {
+      refreshSerial.current++;
+      setWriteContext("", "");
       window.removeEventListener("focus", sync);
       clearInterval(timer);
     };
   }, [user.id]);
+
+  useEffect(() => {
+    setWriteNotice(null);
+    if (!writeScope || !dataReady) return;
+    try {
+      const saved = localStorage.getItem(`herbal_last_pharmacy:${writeScope}`);
+      setQuickPharmacyId(saved && data.pharmacies.some((row) => row.id === saved) ? saved : "");
+      setRecentPharmacyIds(recentPharmacies(localStorage.getItem(`herbal_recent_pharmacies:${writeScope}`), saved, data.pharmacies));
+    } catch { /* Remembering the pharmacy is optional when storage is blocked. */ }
+    setPharmacyPreferenceScope(writeScope);
+  }, [writeScope, dataReady]);
+
+  useEffect(() => {
+    if (writeScope && pharmacyPreferenceScope === writeScope && quickPharmacyId && data.pharmacies.some((row) => row.id === quickPharmacyId)) { try { localStorage.setItem(`herbal_last_pharmacy:${writeScope}`, quickPharmacyId); } catch {} }
+  }, [writeScope, pharmacyPreferenceScope, quickPharmacyId]);
+
+  useEffect(() => {
+    let active = true;
+    function update() {
+      try { const rows = pendingWrites.entries(writeScope); if (active) { setPendingEntries(rows); setPendingError(""); } }
+      catch (error) { if (active) { setPendingEntries([]); setPendingError(error.message); } }
+    }
+    async function reconnect() {
+      setConnectionOnline(navigator.onLine !== false);
+      if (!writeScope || navigator.onLine === false) return;
+      setSyncing(true);
+      try { const saved = await pendingWrites.flush(writeScope); if (active && saved) { setWriteNotice({ state: "saved", text: `${saved} catatan antrean tersimpan di server.`, receipt: confirmedReceipt(pendingWrites.lastConfirmed(writeScope)), awaitingRefresh: true }); await refresh({ quiet: true }); } }
+      catch (error) { if (active) setPendingError(error.message); }
+      finally { if (active) { setSyncing(false); update(); } }
+    }
+    update(); void reconnect();
+    window.addEventListener("herbal-pending-change", update);
+    window.addEventListener("storage", update);
+    window.addEventListener("online", reconnect);
+    window.addEventListener("offline", reconnect);
+    window.addEventListener("focus", reconnect);
+    const timer = setInterval(reconnect, 30000);
+    return () => { active = false; clearInterval(timer); window.removeEventListener("herbal-pending-change", update); window.removeEventListener("storage", update); window.removeEventListener("online", reconnect); window.removeEventListener("offline", reconnect); window.removeEventListener("focus", reconnect); };
+  }, [writeScope]);
 
   useEffect(() => {
     if (visibleTabs.length && !visibleTabs.includes(activeTab)) setActiveTab(visibleTabs[0]);
@@ -218,10 +342,17 @@ function Tracker({ user, theme, toggleTheme }) {
 
   const hasData = Object.entries(data).some(([key, rows]) => key !== "businessMembers" && rows.length);
 
-  async function run(action, success = "Tersimpan.") {
+  async function run(action, success = "Tersimpan.", context = {}) {
+    setWriteNotice(null);
+    setMessage("");
     try {
       const value = await action();
-      await refresh();
+      if (value?.queued) {
+        setWriteNotice({ state: "pending", text: "Tersimpan di HP. Menunggu koneksi; belum masuk laporan." });
+        return { ok: true, queued: true, value };
+      }
+      const refreshed = await refresh();
+      setWriteNotice({ state: "saved", text: `${success} ${value?.code || ""}`, pharmacyId: context.pharmacyId, receipt: receiptReference(context.receiptKind, value, { requestId: context.requestId, businessId: business?.id }), awaitingRefresh: !refreshed });
       toast(setMessage, success);
       return { ok: true, value };
     } catch (error) {
@@ -230,10 +361,40 @@ function Tracker({ user, theme, toggleTheme }) {
     }
   }
 
-  function openQuick(tab, pharmacyId = quickPharmacyId) {
+  function choosePharmacy(pharmacyId) {
     setQuickPharmacyId(pharmacyId);
+    if (!writeScope || pharmacyPreferenceScope !== writeScope || !pharmacyId) return;
+    const ids = rememberPharmacy(recentPharmacyIds, pharmacyId, data.pharmacies);
+    setRecentPharmacyIds(ids);
+    try { localStorage.setItem(`herbal_recent_pharmacies:${writeScope}`, JSON.stringify(ids)); } catch { /* Recent choices remain available for this session. */ }
+  }
+
+  function openQuick(tab, pharmacyId = quickPharmacyId, repair = null) {
+    choosePharmacy(pharmacyId);
     setActiveTab(tab);
-    setQuickAction({ tab, key: Date.now() });
+    setQuickAction({ tab, key: Date.now(), repair });
+  }
+
+  function editReceipt(receipt) {
+    if (!isOwner) return;
+    const tab = receipt.kind === "delivery" ? "Deliveries" : receipt.kind === "sale" ? "Sales" : "Payments";
+    choosePharmacy(receipt.pharmacyId);
+    setActiveTab(tab);
+    setQuickAction({ tab, key: Date.now(), editId: receipt.id });
+  }
+
+  async function retryPending() {
+    setSyncing(true);
+    try { const saved = await pendingWrites.flush(writeScope, { retryFailed: true }); if (saved) { setWriteNotice({ state: "saved", text: `${saved} catatan antrean tersimpan di server.`, receipt: confirmedReceipt(pendingWrites.lastConfirmed(writeScope)), awaitingRefresh: true }); await refresh({ quiet: true }); } }
+    catch (error) { setPendingError(error.message); }
+    finally { setSyncing(false); }
+  }
+
+  function repairPending(entry) {
+    try {
+      const draft = queuedDraft(entry);
+      openQuick(draft.tab, draft.form.pharmacy_id, draft);
+    } catch (error) { setPendingError(error.message); }
   }
 
   return (
@@ -241,36 +402,54 @@ function Tracker({ user, theme, toggleTheme }) {
       <a className="skip-link" href="#workspace" onClick={(event) => { event.preventDefault(); document.getElementById("workspace")?.focus(); }}>Langsung ke area kerja</a>
       <AppSidebar user={user} tabs={visibleTabs} activeTab={activeTab} setActiveTab={setActiveTab} />
       <main className="content" id="workspace" tabIndex={-1}>
-        <Topbar activeTab={activeTab} loading={loading} loadError={loadError} hasData={hasData} message={message} theme={theme} toggleTheme={toggleTheme} />
-        {loadError && <section className="error-panel" role="alert"><strong>Data belum berhasil diperbarui.</strong><span>{loadError}</span><button className="secondary" onClick={() => refresh()}>Coba lagi</button></section>}
+        <Topbar activeTab={activeTab} loading={loading} loadError={loadError} hasData={hasData} message={message} theme={theme} toggleTheme={toggleTheme} offline={!connectionOnline} />
+        {(!connectionOnline || cachedAt > 0) && <section className="connection-banner" role="status"><strong>{connectionOnline ? "Menampilkan salinan terakhir di HP" : "Tidak terhubung ke internet"}</strong><span>{cachedAt ? `Salinan dari ${new Date(cachedAt).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })}. ` : ""}Pengiriman, penjualan, dan pembayaran baru dapat masuk antrean. Angka stok dan laporan belum memasukkan antrean.</span></section>}
+        {writeNotice && <SaveConfirmation notice={writeNotice} data={data} canEdit={isOwner && connectionOnline && !loading && !loadError && !cachedAt} onEdit={editReceipt} onClose={() => setWriteNotice(null)} />}
+        {(pendingEntries.length > 0 || pendingError) && <section className="panel pending-panel" aria-label="Antrean penyimpanan"><div className="section-head"><h3>Antrean: {pendingError ? "perlu diperiksa" : `${pendingEntries.length} catatan`}</h3><button type="button" className="secondary" disabled={syncing || !connectionOnline} onClick={retryPending}>{syncing ? "Sedang mengirim…" : "Kirim ulang dengan aman"}</button></div><p>Catatan di sini belum dikonfirmasi tersimpan di server. Harga dan stok akhir diperiksa saat dikirim. Jangan catat ulang transaksi yang sama.</p>{pendingError && <p role="alert">{pendingError}</p>}<ul>{pendingEntries.map((entry) => <li key={entry.id}><span><strong>{entry.name === "save_sale" ? "Penjualan" : entry.name === "save_money_record" ? "Pembayaran" : entry.name === "save_delivery" ? "Pengiriman" : "Retur"} · {entry.args.p_document.date}</strong><small>{pharmacyName(data, entry.args.p_document.pharmacy_id)} · {entry.status === "failed" ? "Perlu diperbaiki" : "Menunggu konfirmasi"}{entry.error ? `: ${friendlySupabaseError({ message: entry.error })}` : ""}</small></span>{entry.status === "failed" && <button type="button" className="secondary" disabled={syncing} onClick={() => repairPending(entry)}>Buka untuk perbaiki</button>}</li>)}</ul></section>}
+        {loadError && (connectionOnline || !dataReady) && <section className={`error-panel${accessRequired ? " access-required" : ""}`} role="alert"><strong>{accessRequired ? "Akses usaha belum tersedia." : "Data belum berhasil diperbarui."}</strong><span>{loadError}</span><button className="secondary" disabled={creatingBusiness || loading} onClick={() => refresh()}>Coba lagi</button>{accessRequired && <button disabled={creatingBusiness || loading || !connectionOnline} onClick={createOwnBusiness}>{creatingBusiness ? "Menyiapkan usaha…" : "Buat usaha sendiri"}</button>}</section>}
         {loading && !role && <section className="panel" role="status">Memuat area kerja…</section>}
-        {role === "salesperson" && <SalespersonWorkflow data={data} userId={user.id} pharmacyId={quickPharmacyId} setPharmacyId={setQuickPharmacyId} openQuick={openQuick} />}
-        {isOwner && <TabPage active={activeTab === "Dashboard"}><Dashboard data={data} filters={filters} setFilters={setFilters} loading={loading} loadError={loadError} openQuick={openQuick} openPharmacy={openPharmacy} /></TabPage>}
+        {role && <TabPage active={activeTab === "Start"}><DailyHome data={data} pharmacyId={quickPharmacyId} setPharmacyId={choosePharmacy} recentIds={recentPharmacyIds} openQuick={openQuick} openPharmacy={openPharmacy} navigate={setActiveTab} ui={sharedUi} loading={!dataReady} /></TabPage>}
+        {role === "salesperson" && detailPharmacyId && <Dialog title="Detail apotek" open onClose={() => navigate(activeTab)}><PharmacyDetail data={data} pharmacyId={detailPharmacyId} openQuick={openQuick} Table={Table} Metric={Metric} /></Dialog>}
+        {role && <TabPage active={activeTab === "Collections"}>{activeTab === "Collections" && <CollectionsPage data={data} businessId={business?.id} run={run} ui={sharedUi} openQuick={openQuick} businessName={business?.name} fresh={!loadError && !loading && !cachedAt} />}</TabPage>}
+        {isOwner && <TabPage active={activeTab === "Controls"}>{activeTab === "Controls" && <OwnerControls data={data} businessId={business?.id} run={run} ui={sharedUi} fresh={!loadError && !loading && !cachedAt} openPharmacy={openPharmacy} />}</TabPage>}
+        {isOwner && <TabPage active={activeTab === "Dashboard"}><Dashboard data={data} filters={filters} setFilters={setFilters} loading={loading && !dataReady} loadError={dataReady ? "" : loadError} openQuick={openQuick} openPharmacy={openPharmacy} /></TabPage>}
         {isOwner && <TabPage active={activeTab === "Products"}><Products data={data} run={run} userId={user.id} businessId={business?.id} /></TabPage>}
         {isOwner && <TabPage active={activeTab === "Pharmacies"}><Pharmacies data={data} run={run} userId={user.id} businessId={business?.id} openPharmacy={openPharmacy} />{detailPharmacyId && <Dialog title="Detail apotek" open={activeTab === "Pharmacies"} onClose={() => navigate("Pharmacies")}><PharmacyDetail data={data} pharmacyId={detailPharmacyId} openQuick={openQuick} Table={Table} Metric={Metric} /></Dialog>}</TabPage>}
-        <TabPage active={activeTab === "Inventory"}><Inventory data={data} /></TabPage>
-        <TabPage active={activeTab === "Movements"}><InventoryMovements data={data} filters={filters} setFilters={setFilters} showCreator={isOwner} /></TabPage>
-        <TabPage active={activeTab === "Deliveries"}><Deliveries data={data} filters={filters} setFilters={setFilters} run={run} userId={user.id} businessId={business?.id} defaultPharmacyId={quickPharmacyId} quickActionKey={quickAction.tab === "Deliveries" ? quickAction.key : 0} canCreate canManage={isOwner} /></TabPage>
-        <TabPage active={activeTab === "Sales"}><Sales data={data} filters={filters} setFilters={setFilters} run={run} userId={user.id} businessId={business?.id} defaultPharmacyId={quickPharmacyId} quickActionKey={quickAction.tab === "Sales" ? quickAction.key : 0} canDelete={isOwner} /></TabPage>
-        <TabPage active={activeTab === "Returns"}><InventoryReturns data={data} filters={filters} setFilters={setFilters} run={run} userId={user.id} businessId={business?.id} defaultPharmacyId={quickPharmacyId} quickActionKey={quickAction.tab === "Returns" ? quickAction.key : 0} canDelete={isOwner} /></TabPage>
-        <TabPage active={activeTab === "Payments"}><Payments data={data} filters={filters} setFilters={setFilters} run={run} userId={user.id} businessId={business?.id} defaultPharmacyId={quickPharmacyId} quickActionKey={quickAction.tab === "Payments" ? quickAction.key : 0} canDelete={isOwner} /></TabPage>
+        {dataReady && <TabPage active={activeTab === "Inventory"}><Inventory data={data} /></TabPage>}
+        {dataReady && <TabPage active={activeTab === "Movements"}><InventoryMovements data={data} filters={filters} setFilters={setFilters} showCreator={isOwner} /></TabPage>}
+        {dataReady && <TabPage canEdit={isOwner} active={activeTab === "Deliveries"}><Deliveries data={data} filters={filters} setFilters={setFilters} run={run} userId={user.id} businessId={business?.id} defaultPharmacyId={quickPharmacyId} quickActionKey={quickAction.tab === "Deliveries" ? quickAction.key : 0} quickEditId={quickAction.tab === "Deliveries" ? quickAction.editId : ""} quickRepair={quickAction.tab === "Deliveries" ? quickAction.repair : null} onChoosePharmacy={choosePharmacy} canCreate canManage={isOwner} /></TabPage>}
+        {dataReady && <TabPage canEdit={isOwner} active={activeTab === "Sales"}><Sales data={data} filters={filters} setFilters={setFilters} run={run} userId={user.id} businessId={business?.id} defaultPharmacyId={quickPharmacyId} quickActionKey={quickAction.tab === "Sales" ? quickAction.key : 0} quickEditId={quickAction.tab === "Sales" ? quickAction.editId : ""} quickRepair={quickAction.tab === "Sales" ? quickAction.repair : null} onChoosePharmacy={choosePharmacy} canDelete={isOwner} pendingEntries={pendingEntries} /></TabPage>}
+        {dataReady && <TabPage active={activeTab === "Returns"}><InventoryReturns data={data} filters={filters} setFilters={setFilters} run={run} userId={user.id} businessId={business?.id} defaultPharmacyId={quickPharmacyId} quickActionKey={quickAction.tab === "Returns" ? quickAction.key : 0} quickRepair={quickAction.tab === "Returns" ? quickAction.repair : null} canDelete={isOwner} /></TabPage>}
+        {dataReady && <TabPage canEdit={isOwner} active={activeTab === "Payments"}><Payments data={data} filters={filters} setFilters={setFilters} run={run} userId={user.id} businessId={business?.id} defaultPharmacyId={quickPharmacyId} quickActionKey={quickAction.tab === "Payments" ? quickAction.key : 0} quickEditId={quickAction.tab === "Payments" ? quickAction.editId : ""} quickRepair={quickAction.tab === "Payments" ? quickAction.repair : null} onChoosePharmacy={choosePharmacy} canDelete={isOwner} pendingEntries={pendingEntries} /></TabPage>}
         {isOwner && <TabPage active={activeTab === "SupplierPayments"}><SupplierPayments data={data} filters={filters} setFilters={setFilters} run={run} businessId={business?.id} /></TabPage>}
         {isOwner && <TabPage active={activeTab === "Expenses"}><Expenses data={data} filters={filters} setFilters={setFilters} run={run} userId={user.id} businessId={business?.id} /></TabPage>}
         {isOwner && <TabPage active={activeTab === "Finance"}><Finance data={data} filters={filters} setFilters={setFilters} /></TabPage>}
-        {isOwner && <TabPage active={activeTab === "Reports"}><Reports data={data} filters={filters} setFilters={setFilters} /></TabPage>}
-        {isOwner && <TabPage active={activeTab === "Team"}><Team data={data} run={run} userId={user.id} userEmail={user.email} businessId={business?.id} /></TabPage>}
-        {isOwner && <TabPage active={activeTab === "Audit"}><Audit data={data} /></TabPage>}
+        {isOwner && <TabPage active={activeTab === "Reports"}><Reports data={data} filters={reportFilters} setFilters={setReportFilters} /></TabPage>}
+        {isOwner && <TabPage active={activeTab === "Team"}>{cachedAt ? <p className="panel">Pengelolaan tim memerlukan koneksi. Perbarui data sebelum mengubah akses.</p> : <Team data={data} run={run} userId={user.id} userEmail={user.email} businessId={business?.id} />}</TabPage>}
+        {isOwner && <TabPage active={activeTab === "Audit"}>{cachedAt ? <p className="panel">Riwayat aktivitas tidak disimpan dalam salinan offline. Hubungkan internet dan perbarui data.</p> : <Audit data={data} />}</TabPage>}
       </main>
     </div></FormDraftScope.Provider>
   );
 }
 
+// Hidden forms must receive permission changes before their next visit.
 const TabPage = React.memo(function TabPage({ active, children }) {
-  return <section className="tab-page" hidden={!active}>{children}</section>;
-}, (previous, next) => !previous.active && !next.active);
+  const [visited, setVisited] = useState(active);
+  if (active && !visited) setVisited(true);
+  return <PageVisibility.Provider value={active}>{(active || visited) && <section className="tab-page" hidden={!active}>{children}</section>}</PageVisibility.Provider>;
+}, (previous, next) => !previous.active && !next.active && previous.canEdit === next.canEdit);
 
 function AppSidebar({ user, tabs, activeTab, setActiveTab }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState("");
+  const signOutPending = useRef(false);
+  useEffect(() => setMenuOpen(false), [activeTab]);
+  useEffect(() => {
+    const closeMenu = () => setMenuOpen(false);
+    window.addEventListener("popstate", closeMenu);
+    return () => window.removeEventListener("popstate", closeMenu);
+  }, []);
   function navigate(tab) {
     setActiveTab(tab);
     setMenuOpen(false);
@@ -279,9 +458,22 @@ function AppSidebar({ user, tabs, activeTab, setActiveTab }) {
       window.scrollTo({ top: 0 });
     });
   }
+  async function signOut() {
+    if (signOutPending.current) return;
+    signOutPending.current = true; setSigningOut(true); setSignOutError("");
+    try {
+      const { error } = await supabase.auth.signOut({ scope: "local" });
+      if (error) throw error;
+      await clearOfflineSnapshot(user.id);
+    } catch (error) { setSignOutError(friendlySupabaseError(error)); }
+    finally { signOutPending.current = false; setSigningOut(false); }
+  }
+  const primary = primaryTabs.filter((tab) => tabs.includes(tab));
   const navigation = <nav aria-label="Navigasi utama">
+    <div className="nav-group"><span className="nav-group-label">Kegiatan utama</span>{primary.map((tab) => { const Icon = tabIcons[tab]; return <button key={tab} className={activeTab === tab ? "active" : ""} aria-current={activeTab === tab ? "page" : undefined} onClick={() => navigate(tab)}><Icon /><span>{primaryTabLabel(tab)}</span></button>; })}</div>
+    <details className="more-navigation" open={!primaryTabs.includes(activeTab)}><summary>Menu lainnya</summary>
     {navGroups.map((group) => {
-      const visibleGroupTabs = group.tabs.filter((tab) => tabs.includes(tab));
+      const visibleGroupTabs = group.tabs.filter((tab) => tabs.includes(tab)).filter((tab) => !primaryTabs.includes(tab));
       if (!visibleGroupTabs.length) return null;
       return <div className="nav-group" role="group" aria-label={displayName(group.label)} key={group.label}>
         <span className="nav-group-label" aria-hidden="true">{displayName(group.label)}</span>
@@ -290,7 +482,7 @@ function AppSidebar({ user, tabs, activeTab, setActiveTab }) {
           return <button key={tab} className={activeTab === tab ? "active" : ""} aria-current={activeTab === tab ? "page" : undefined} onClick={() => navigate(tab)}><Icon /> <span>{displayName(tab)}</span></button>;
         })}
       </div>;
-    })}
+    })}</details>
   </nav>;
   return <><aside className="sidebar">
     <div className="brand-block">
@@ -303,31 +495,32 @@ function AppSidebar({ user, tabs, activeTab, setActiveTab }) {
     {navigation}
     <div className="sidebar-footer">
       <p className="account-email">{user.email}</p>
-      <button className="ghost sign-out" onClick={() => supabase.auth.signOut()}><LogOut /> <span>Keluar</span></button>
+      <button className="ghost sign-out" disabled={signingOut} onClick={signOut}><LogOut /> <span>{signingOut ? "Keluar…" : "Keluar"}</span></button>
+      {signOutError && <p role="alert">{signOutError}</p>}
     </div>
   </aside>
     <nav className="mobile-nav" aria-label="Halaman utama">
-      {["Sales", "Deliveries", "Payments", "Inventory"].filter((tab) => tabs.includes(tab)).map((tab) => {
+      {primaryTabs.filter((tab) => tabs.includes(tab)).map((tab) => {
         const Icon = tabIcons[tab];
-        return <button key={tab} aria-current={activeTab === tab ? "page" : undefined} onClick={() => navigate(tab)}><Icon /><span>{displayName(tab)}</span></button>;
+        return <button key={tab} aria-label={primaryTabLabel(tab)} aria-current={activeTab === tab ? "page" : undefined} onClick={() => navigate(tab)}><Icon /><span>{mobileTabLabels[tab] || primaryTabLabel(tab)}</span></button>;
       })}
       <button aria-label="Semua halaman" aria-haspopup="dialog" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}><Menu /><span>Menu</span></button>
     </nav>
     <Dialog title="Semua halaman" open={menuOpen} onClose={() => setMenuOpen(false)}>
       <div className="menu-navigation">{navigation}</div>
-      <div className="sidebar-footer"><p className="account-email">{user.email}</p><button className="secondary" onClick={() => supabase.auth.signOut()}><LogOut />Keluar</button></div>
+      <div className="sidebar-footer"><p className="account-email">{user.email}</p><button className="secondary" disabled={signingOut} onClick={signOut}><LogOut />{signingOut ? "Keluar…" : "Keluar"}</button>{signOutError && <p role="alert">{signOutError}</p>}</div>
     </Dialog>
   </>;
 }
 
-function Topbar({ activeTab, loading, loadError, hasData, message, theme, toggleTheme }) {
+function Topbar({ activeTab, loading, loadError, hasData, message, theme, toggleTheme, offline = false }) {
   return <div className="topbar">
     <div>
-      <span className="eyebrow">FIFA Herbal / Area kerja</span>
-      <h2>{displayName(activeTab)}</h2>
+      <span className="eyebrow">FIFA Herbal</span>
+      <h2>{primaryTabLabel(activeTab)}</h2>
     </div>
     <div className="topbar-actions">
-      <span role="status" className={`sync-pill ${loading || loadError ? "loading" : hasData ? "ok" : "empty"}`}><span />{loading ? "Memperbarui…" : loadError ? "Pembaruan gagal" : hasData ? "Data terbaru" : "Belum ada data"}</span>
+      <span role="status" className={`sync-pill ${offline || loading || loadError ? "loading" : hasData ? "ok" : "empty"}`}><span />{offline ? "Tanpa internet" : loading ? "Memperbarui…" : loadError ? "Pembaruan gagal" : hasData ? "Data terbaru" : "Belum ada data"}</span>
       <ThemeToggle theme={theme} toggleTheme={toggleTheme} />
       {message && <span className="toast" role="status">{message}</span>}
     </div>
@@ -370,7 +563,7 @@ function Dashboard({ data, filters, setFilters, openQuick, openPharmacy, loading
     { label: "Biaya", primaryLabel: "Pengeluaran usaha (Rp)", value: moneyValue(t.expenses), icon: CircleDollarSign,
       details: [{ label: "Harga pokok penjualan (Rp)", value: money.format(t.modal_sold) }, { label: "Kerugian stok (Rp)", value: money.format(t.stock_loss), tone: t.stock_loss ? "red" : "neutral" }] },
     { label: "Stok", primaryLabel: "Sisa stok (unit)", value: t.remaining, icon: Package,
-      details: [{ label: "Nilai sisa stok (harga beli, Rp)", value: money.format(t.modal_remaining) }, { label: "Dikirim / diretur (unit)", value: numbers.format(t.sent) + " / " + numbers.format(t.returned) }] },
+      details: [{ label: "Perkiraan nilai sisa stok (harga beli, Rp)", value: money.format(t.modal_remaining) }, { label: "Dikirim / diretur (unit)", value: numbers.format(t.sent) + " / " + numbers.format(t.returned) }] },
   ];
   const cashSeries = [{ key: "paid", label: "Pembayaran diterima" }, ...(!pharmacyId ? [{ key: "cash_out", label: "Pemasok + pengeluaran" }] : [])];
   const charts = [
@@ -620,41 +813,51 @@ function InventoryMovements({ data, filters, setFilters, showCreator = false }) 
   </>;
 }
 
-function Deliveries({ data, filters, setFilters, run, userId, businessId, defaultPharmacyId = "", quickActionKey = 0, canCreate = true, canManage = true }) {
+function Deliveries({ data, filters, setFilters, run, userId, businessId, defaultPharmacyId = "", quickActionKey = 0, quickEditId = "", quickRepair = null, canCreate = true, canManage = true, onChoosePharmacy }) {
+  const pageVisible = React.useContext(PageVisibility);
   const [filter, setFilter] = useState("");
   const [edit, setEdit] = useState(null);
+  const [repair, setRepair] = useState(null);
   const [formOpen, setFormOpen] = useState(false);
   const rows = data.deliveryBatches
     .filter((row) => !filters.month || row.date?.startsWith(filters.month))
     .filter((row) => !filter || row.pharmacy_id === filter)
-    .sort(byCode);
+    .sort((a, b) => byText(b.date, a.date) || byText(b.created_at, a.created_at) || byCode(b, a));
   const headers = canManage ? ["Kode", "Tanggal", "Apotek", "Produk dikirim", "Dicatat oleh", "Catatan", "Tindakan"] : ["Kode", "Tanggal", "Apotek", "Produk dikirim", "Catatan"];
   function closeForm() {
     setFormOpen(false);
   }
-  function openForm(row = null) {
+  function openForm(row = null, queued = null) {
     setEdit(row);
+    setRepair(queued);
     setFormOpen(true);
   }
   useEffect(() => {
-    if (quickActionKey) openForm();
+    if (edit && !canManage) { setEdit(null); setFormOpen(false); if (formOpen && pageVisible) returnToStart(); }
+  }, [edit, canManage, formOpen, pageVisible]);
+  useEffect(() => {
+    if (!quickActionKey) return;
+    if (quickEditId) { const record = canManage && data.deliveryBatches.find((row) => row.id === quickEditId); if (record) openForm(record); }
+    else openForm(null, quickRepair);
   }, [quickActionKey]);
   return (
     <CrudPage
       title="Pengiriman konsinyasi"
       actionLabel="Tambah pengiriman"
-      formTitle={edit ? "Ubah pengiriman" : "Tambah pengiriman"}
-      formOpen={formOpen}
+      formTitle={repair ? "Perbaiki pengiriman" : edit ? "Ubah pengiriman" : "Tambah pengiriman"}
+      formOpen={formOpen && (!edit || canManage)}
       onAdd={canCreate ? () => openForm() : undefined}
       closeForm={closeForm}
-      form={canCreate ? <DeliveryForm data={data} edit={edit} defaultPharmacyId={defaultPharmacyId} clear={closeForm} onSave={(item) => run(() => saveDelivery(item, businessId), "Pengiriman tersimpan.")} /> : null}
+      form={canCreate ? <DeliveryForm data={data} edit={edit} repair={repair} defaultPharmacyId={defaultPharmacyId} onChoosePharmacy={onChoosePharmacy} clear={closeForm} onSave={(item) => run(() => saveDelivery(item, businessId, Boolean(repair)), "Pengiriman tersimpan.", { pharmacyId: item.pharmacy_id, receiptKind: "delivery", requestId: item.request_id })} /> : null}
       filter={<><MonthFilter filters={filters} setFilters={setFilters} /><Lookup label="Filter pengiriman per apotek" value={filter} set={setFilter} options={data.pharmacies} placeholder="Semua apotek" /></>}
       table={<Table className="delivery-table" headers={headers} rows={rows} render={(row) => {
+        const items = deliveryItemsForBatch(data, row.id);
+        const itemList = <ItemList items={items.map((item) => `${productName(data, item.product_id)}: ${numbers.format(item.quantity_sent)}`)} />;
         const cells = [
           row.code,
           row.date,
           pharmacyName(data, row.pharmacy_id),
-          <ItemList items={deliveryItemsForBatch(data, row.id).map((item) => `${productName(data, item.product_id)}: ${numbers.format(item.quantity_sent)}`)} />,
+          items.length > 1 ? <details className="record-details delivery-products"><summary>{numbers.format(items.length)} produk · {numbers.format(items.reduce((total, item) => total + item.quantity_sent, 0))} unit</summary>{itemList}</details> : itemList,
         ];
         if (canManage) cells.push(creatorName(data, row.owner_id));
         cells.push(row.notes);
@@ -665,110 +868,156 @@ function Deliveries({ data, filters, setFilters, run, userId, businessId, defaul
   );
 }
 
-function DeliveryForm({ data, edit, defaultPharmacyId = "", clear, onSave }) {
-  const [form, setForm, resetForm] = useFormDraft("delivery", () => edit ? deliveryForEdit(data, edit) : blankDelivery(data, defaultPharmacyId), edit?.id);
+function DeliveryForm({ data, edit, repair, defaultPharmacyId = "", clear, onSave, onChoosePharmacy }) {
+  const [form, setForm, resetForm, restoredDraft, choosePharmacy] = useTransactionDraft("delivery", () => edit ? deliveryForEdit(data, edit) : blankDelivery(data, defaultPharmacyId), { editId: edit?.id, defaultPharmacyId, onChoosePharmacy, repair });
+  const template = !edit && !repair && lastDeliveryTemplate(data, form.pharmacy_id);
+  const stock = useMemo(() => form.pharmacy_id && form.date ? pharmacyStock(data, form.pharmacy_id, form.date) : null, [data, form.pharmacy_id, form.date]);
+  const totalUnits = form.items.reduce((sum, line) => sum + (Number(line.quantity_sent) || 0), 0);
+  function repeatDelivery() {
+    const hasDraft = form.items.length !== 1 || form.items[0].product_id || Number(form.items[0].quantity_sent) !== 1 || form.notes || form.date !== today();
+    if (hasDraft && !confirm("Ganti isian dengan pengiriman terakhir? Isian saat ini akan diganti dan tanggal memakai hari ini.")) return;
+    setForm({ ...blankDelivery(data, form.pharmacy_id), items: template.items });
+  }
   function cancel() {
     resetForm();
     clear?.();
   }
   return <FormGrid onSubmit={async () => { const result = await onSave(form); if (result?.ok) cancel(); return result; }}>
-    <Field label="Tanggal" type="date" value={form.date} set={(date) => setForm({ ...form, date })} required />
-    <Lookup label="Apotek" value={form.pharmacy_id} set={(pharmacy_id) => setForm({ ...form, pharmacy_id })} options={data.pharmacies} placeholder="Cari apotek" required />
-    <Lines label="Produk" rows={form.items} products={data.products} qtyKey="quantity_sent" set={(items) => setForm({ ...form, items })} />
-    <Field label="Catatan" value={form.notes} set={(notes) => setForm({ ...form, notes })} wide textarea />
-    <Actions editing={Boolean(edit)} clear={cancel} />
+    {restoredDraft && <p className="wide form-note" role="status">Draf dipulihkan. Periksa sebelum menyimpan.</p>}
+    <Lookup className="wide" label="Apotek" value={form.pharmacy_id} set={choosePharmacy} options={data.pharmacies} placeholder="Cari apotek" required />
+    {template && <div className="wide"><button type="button" className="secondary" title={`Produk dari ${template.code || "pengiriman"} · ${template.date}`} onClick={repeatDelivery}><Copy />Ulangi pengiriman terakhir</button></div>}
+    <Lines label="Produk" rows={form.items} products={data.products} qtyKey="quantity_sent" stock={stock} showLots set={(items) => setForm({ ...form, items })} />
+    <details className="wide transaction-extra" open={Boolean(edit || repair || restoredDraft)} onInvalidCapture={(event) => { event.currentTarget.open = true; }}><summary>Tanggal & catatan <span>{form.date}</span></summary><div>
+      <Field label="Tanggal" type="date" value={form.date} set={(date) => setForm({ ...form, date })} required />
+      <Field label="Catatan" value={form.notes} set={(notes) => setForm({ ...form, notes })} wide textarea />
+    </div></details>
+    <div className="wide delivery-summary"><output aria-live="polite">Jumlah dikirim <strong>{numbers.format(totalUnits)} unit</strong></output><Actions editing={Boolean(edit)} clear={cancel} back={clear} actionLabel={edit ? "Perbarui pengiriman" : "Simpan pengiriman"} /></div>
   </FormGrid>;
 }
 
-function Sales({ data, filters, setFilters, run, userId, businessId, defaultPharmacyId = "", quickActionKey = 0, canDelete = true }) {
+function Sales({ data, filters, setFilters, run, userId, businessId, defaultPharmacyId = "", quickActionKey = 0, quickEditId = "", quickRepair = null, canDelete = true, pendingEntries = [], onChoosePharmacy }) {
+  const pageVisible = React.useContext(PageVisibility);
   const [filter, setFilter] = useState("");
   const [edit, setEdit] = useState(null);
+  const [repair, setRepair] = useState(null);
   const [formOpen, setFormOpen] = useState(false);
   const saleRows = sales(data)
     .filter((row) => !filters.month || row.date?.startsWith(filters.month))
     .filter((row) => !filter || row.pharmacy_id === filter)
     .sort((a, b) => byText(saleCode(data, a), saleCode(data, b)) || byText(productName(data, a.product_id), productName(data, b.product_id)));
-  const headers = ["Apotek", "Produk", "Terjual (unit)", "Nilai penjualan (Rp)", "Rincian", ...(canDelete ? ["Tindakan"] : [])];
+  const headers = ["Apotek", "Produk", "Terjual (unit)", "Nilai penjualan (Rp)", "Rincian"];
   function closeForm() {
     setFormOpen(false);
   }
-  function openForm(row = null) {
+  function openForm(row = null, queued = null) {
     setEdit(row);
+    setRepair(queued);
     setFormOpen(true);
   }
   useEffect(() => {
-    if (quickActionKey) openForm();
+    if (edit && !canDelete) { setEdit(null); setFormOpen(false); if (formOpen && pageVisible) returnToStart(); }
+  }, [edit, canDelete, formOpen, pageVisible]);
+  useEffect(() => {
+    if (!quickActionKey) return;
+    if (quickEditId) { const record = canDelete && data.salesReports.find((row) => row.id === quickEditId); if (record) openForm({ ...record, report_id: record.id }); }
+    else openForm(null, quickRepair);
   }, [quickActionKey]);
   return (
     <CrudPage
-      title="Laporan penjualan"
+      title=""
       actionLabel="Tambah penjualan"
-      formTitle={edit ? "Ubah penjualan" : "Tambah penjualan"}
-      formOpen={formOpen}
+      formTitle={repair ? "Perbaiki penjualan" : edit ? "Ubah penjualan" : "Tambah penjualan"}
+      formOpen={formOpen && (!edit || canDelete)}
       onAdd={() => openForm()}
       closeForm={closeForm}
-      form={<SaleForm data={data} edit={edit} defaultPharmacyId={defaultPharmacyId} clear={closeForm} onSave={async (item) => {
-        const result = await run(() => saveSale(item, businessId), "Laporan penjualan tersimpan.");
+      form={<SaleForm data={data} edit={edit} repair={repair} defaultPharmacyId={defaultPharmacyId} onChoosePharmacy={onChoosePharmacy} clear={closeForm} pendingEntries={pendingEntries} onSave={async (item) => {
+        const result = await run(() => saveSale(item, businessId, Boolean(repair)), "Laporan penjualan tersimpan.", { pharmacyId: item.pharmacy_id, receiptKind: "sale", requestId: item.request_id });
         return result;
       }} />}
-      filter={<><MonthFilter filters={filters} setFilters={setFilters} /><Lookup label="Filter penjualan per apotek" value={filter} set={setFilter} options={data.pharmacies} placeholder="Semua apotek" /></>}
-      table={<Table className={canDelete ? "sales-table" : ""} headers={headers} rows={saleRows} render={(row) => {
+      filter={<><MonthFilter filters={filters} setFilters={setFilters} /><Lookup label="Apotek" value={filter} set={setFilter} options={data.pharmacies} placeholder="Semua apotek" /></>}
+      table={<Table className="sales-table" headers={headers} rows={saleRows} render={(row) => {
         const cells = [
           pharmacyName(data, row.pharmacy_id),
           productName(data, row.product_id),
           row.quantity_sold,
           money.format(saleOmzet(data, row)),
-          <details className="record-details"><summary>{saleCode(data, row)} · {row.date}</summary><dl><div><dt>Dicatat oleh</dt><dd>{creatorName(data, row.owner_id)}</dd></div>{canDelete && <div><dt>Laba penjualan</dt><dd>{money.format(saleProfit(data, row))}</dd></div>}<div><dt>Catatan</dt><dd>{row.notes || "—"}</dd></div></dl></details>,
+          <details className="record-details"><summary>{row.date} · Rincian</summary><dl><div><dt>Kode</dt><dd>{saleCode(data, row)}</dd></div><div><dt>Dicatat oleh</dt><dd>{creatorName(data, row.owner_id)}</dd></div>{canDelete && <div><dt>Laba penjualan</dt><dd>{money.format(saleProfit(data, row))}</dd></div>}<div><dt>Catatan</dt><dd>{row.notes || "—"}</dd></div></dl>{canDelete && <RowActions name={saleCode(data, row) || "penjualan"} deleteLabel="Batalkan" onEdit={() => openForm(row)} onDelete={() => voidRecord("sale", { ...row, id: row.report_id }, run)} />}</details>,
         ];
-        if (canDelete) cells.push(<RowActions name={saleCode(data, row) || "penjualan"} deleteLabel="Batalkan" onEdit={() => openForm(row)} onDelete={() => voidRecord("sale", { ...row, id: row.report_id }, run)} />);
         return cells;
       }} />}
     />
   );
 }
 
-function SaleForm({ data, edit, defaultPharmacyId = "", clear, onSave }) {
-  const [form, setForm, resetForm] = useFormDraft("sale", () => edit ? saleForEdit(data, edit) : blankSale(data, defaultPharmacyId), edit?.report_id);
-  const products = form.pharmacy_id ? data.products.filter((product) => availableStock(data, form.pharmacy_id, product.id) > 0 || form.items.some((line) => line.product_id === product.id)) : data.products;
+function SaleForm({ data, edit, repair, defaultPharmacyId = "", clear, onSave, pendingEntries = [], onChoosePharmacy }) {
+  const [form, setForm, resetForm, restoredDraft, choosePharmacy] = useTransactionDraft("sale", () => edit ? saleForEdit(data, edit) : blankSale(data, defaultPharmacyId), { editId: edit?.report_id, defaultPharmacyId, onChoosePharmacy, repair });
+  const stock = useMemo(() => form.pharmacy_id && form.date ? pharmacyStock(data, form.pharmacy_id, form.date) : null, [data, form.pharmacy_id, form.date]);
+  const sellable = useMemo(() => {
+    if (!stock) return null;
+    const units = new Map(stock);
+    const add = (product, quantity) => units.set(product, (units.get(product) || 0) + quantity);
+    if (edit && edit.pharmacy_id === form.pharmacy_id && edit.date <= form.date) {
+      for (const item of data.salesItems) if (item.report_id === edit.report_id) add(item.product_id, Number(item.quantity_sold));
+    }
+    for (const entry of pendingEntries) {
+      const document = entry.args.p_document;
+      if (entry.status === "failed" || entry.id === form.request_id || document.pharmacy_id !== form.pharmacy_id || document.date > form.date) continue;
+      if (entry.name === "save_sale") {
+        for (const item of document.items) add(item.product_id, -Number(item.quantity));
+      } else if (entry.name === "save_inventory_return") {
+        add(document.product_id, -Number(document.quantity));
+      }
+    }
+    return units;
+  }, [stock, data.salesItems, edit, pendingEntries, form.pharmacy_id, form.date, form.request_id]);
+  const products = sellable ? data.products.filter((product) => sellable.get(product.id) > 0 || form.items.some((line) => line.product_id === product.id)) : data.products;
   function cancel() {
     resetForm();
     clear?.();
   }
   function stockLimit(line, index) {
-    const restored = edit && edit.pharmacy_id === form.pharmacy_id ? data.salesItems.filter((item) => item.report_id === edit.report_id && item.product_id === line.product_id).reduce((sum, item) => sum + Number(item.quantity_sold), 0) : 0;
+    if (!sellable) return undefined;
     const elsewhere = form.items.reduce((sum, item, i) => sum + (i !== index && item.product_id === line.product_id ? Number(item.quantity_sold || 0) : 0), 0);
-    return Math.max(0, availableStock(data, form.pharmacy_id, line.product_id) + restored - elsewhere);
+    return Math.max(0, (sellable.get(line.product_id) || 0) - elsewhere);
   }
   const total = mergeLines(form.items, "quantity_sold").reduce((sum, line) => sum + saleOmzet(data, line), 0);
   return <FormGrid onSubmit={async () => { const result = await onSave(form); if (result?.ok) cancel(); return result; }}>
-    <Field label="Tanggal" type="date" value={form.date} set={(date) => setForm({ ...form, date })} required />
-    <Lookup label="Apotek" value={form.pharmacy_id} set={(pharmacy_id) => setForm({ ...form, pharmacy_id })} options={data.pharmacies} placeholder="Cari apotek" required />
-    <Lines label="Produk" rows={form.items} products={products} qtyKey="quantity_sold" stockLimit={stockLimit} set={(items) => setForm({ ...form, items })} />
-    <Field label="Catatan" value={form.notes} set={(notes) => setForm({ ...form, notes })} wide textarea />
-    <div className="wide sale-summary"><output aria-live="polite">Pendapatan penjualan (Rp) <strong>{money.format(total)}</strong></output><Actions editing={Boolean(edit)} clear={cancel} actionLabel={edit ? "Perbarui penjualan" : "Simpan penjualan"} /></div>
+    {restoredDraft && <p className="wide form-note" role="status">Draf dipulihkan. Periksa sebelum menyimpan.</p>}
+    <Lookup className="wide" label="Apotek" value={form.pharmacy_id} set={choosePharmacy} options={data.pharmacies} placeholder="Cari apotek" required />
+    <Lines label="Produk" rows={form.items} products={products} qtyKey="quantity_sold" stock={stock} stockLimit={stockLimit} set={(items) => setForm({ ...form, items })} />
+    <details className="wide transaction-extra" open={Boolean(edit || repair || restoredDraft)} onInvalidCapture={(event) => { event.currentTarget.open = true; }}><summary>Tanggal & catatan <span>{form.date}</span></summary><div>
+      <Field label="Tanggal" type="date" value={form.date} set={(date) => setForm({ ...form, date })} required />
+      <Field label="Catatan" value={form.notes} set={(notes) => setForm({ ...form, notes })} wide textarea />
+    </div></details>
+    <div className="wide sale-summary"><output aria-live="polite">Pendapatan penjualan (Rp) <strong>{money.format(total)}</strong></output><Actions editing={Boolean(edit)} clear={cancel} back={clear} actionLabel={edit ? "Perbarui penjualan" : "Simpan penjualan"} /></div>
   </FormGrid>;
 }
 
-function InventoryReturns({ data, filters, setFilters, run, userId, businessId, defaultPharmacyId = "", quickActionKey = 0, canDelete = true }) {
+function InventoryReturns({ data, filters, setFilters, run, userId, businessId, defaultPharmacyId = "", quickActionKey = 0, quickRepair = null, canDelete = true }) {
   const [filter, setFilter] = useState("");
   const [formOpen, setFormOpen] = useState(false);
+  const [repair, setRepair] = useState(null);
   const rows = data.inventoryReturns
     .filter((row) => !filters.month || row.date?.startsWith(filters.month))
     .filter((row) => !filter || row.pharmacy_id === filter)
     .sort((a, b) => byText(b.date, a.date) || byCode(a, b));
   const headers = canDelete ? ["Kode", "Tanggal", "Apotek", "Produk", "Jumlah (unit)", "Alasan", "Dicatat oleh", "Catatan", "Tindakan"] : ["Kode", "Tanggal", "Apotek", "Produk", "Jumlah (unit)", "Alasan", "Catatan"];
+  function openForm(queued = null) {
+    setRepair(queued);
+    setFormOpen(true);
+  }
   useEffect(() => {
-    if (quickActionKey) setFormOpen(true);
+    if (quickActionKey) openForm(quickRepair);
   }, [quickActionKey]);
   return <CrudPage
     title="Retur stok"
     actionLabel="Tambah retur"
-    formTitle="Catat retur stok"
+    formTitle={repair ? "Perbaiki retur stok" : "Catat retur stok"}
     formOpen={formOpen}
-    onAdd={() => setFormOpen(true)}
+    onAdd={() => openForm()}
     closeForm={() => setFormOpen(false)}
-    form={<InventoryReturnForm data={data} defaultPharmacyId={defaultPharmacyId} onSave={async (item) => {
-      const result = await run(() => saveInventoryReturn(item, businessId), "Retur stok tercatat.");
+    form={<InventoryReturnForm data={data} repair={repair} defaultPharmacyId={defaultPharmacyId} onSave={async (item) => {
+      const result = await run(() => saveInventoryReturn(item, businessId, Boolean(repair)), "Retur stok tercatat.", { pharmacyId: item.pharmacy_id });
       if (result.ok) setFormOpen(false);
       return result;
     }} />}
@@ -783,71 +1032,88 @@ function InventoryReturns({ data, filters, setFilters, run, userId, businessId, 
   />;
 }
 
-function InventoryReturnForm({ data, defaultPharmacyId = "", onSave }) {
-  const [form, setForm, resetForm] = useFormDraft("return", () => blankInventoryReturn(data, defaultPharmacyId));
-  const products = form.pharmacy_id
-    ? data.products.filter((product) => availableStock(data, form.pharmacy_id, product.id) > 0)
-    : [];
-  const available = form.pharmacy_id && form.product_id ? availableStock(data, form.pharmacy_id, form.product_id) : 0;
+function InventoryReturnForm({ data, repair, defaultPharmacyId = "", onSave }) {
+  const [form, setForm, resetForm, restoredDraft] = useTransactionDraft("return", () => blankInventoryReturn(data, defaultPharmacyId), { defaultPharmacyId, repair });
+  const stock = useMemo(() => form.pharmacy_id && form.date ? pharmacyStock(data, form.pharmacy_id, form.date) : null, [data, form.pharmacy_id, form.date]);
+  const products = stock ? data.products.filter((product) => stock.get(product.id) > 0 || product.id === form.product_id) : [];
+  const available = stock && form.product_id ? Math.max(0, stock.get(form.product_id) || 0) : undefined;
   return <FormGrid onSubmit={async () => { const result = await onSave(form); if (result?.ok) resetForm(); return result; }}>
+    {restoredDraft && <p className="wide form-note" role="status">Draf dipulihkan. Periksa sebelum menyimpan.</p>}
     <Field label="Tanggal" type="date" value={form.date} set={(date) => setForm({ ...form, date })} required />
     <Lookup label="Apotek" value={form.pharmacy_id} set={(pharmacy_id) => setForm({ ...form, pharmacy_id, product_id: "" })} options={data.pharmacies} placeholder="Cari apotek" required />
     <Lookup label="Produk" value={form.product_id} set={(product_id) => setForm({ ...form, product_id })} options={products} placeholder={form.pharmacy_id ? "Pilih produk yang tersedia" : "Pilih apotek terlebih dahulu"} required />
-    <Field label={`Jumlah (unit)${available ? ` (tersedia: ${available})` : ""}`} type="number" value={form.quantity_returned} set={(quantity_returned) => setForm({ ...form, quantity_returned })} min="1" max={available || undefined} required />
+    <Field label="Jumlah (unit)" hint={available != null ? `Sisa stok ${numbers.format(available)} unit` : undefined} type="number" value={form.quantity_returned} set={(quantity_returned) => setForm({ ...form, quantity_returned })} min="1" max={available} stepper required />
     <Lookup label="Alasan" value={form.reason} set={(reason) => setForm({ ...form, reason })} options={inventoryReturnReasonOptions} placeholder="Pilih alasan" required />
     <Field label="Catatan" value={form.notes} set={(notes) => setForm({ ...form, notes })} wide textarea />
     <Actions />
   </FormGrid>;
 }
 
-function Payments({ data, filters, setFilters, run, userId, businessId, defaultPharmacyId = "", quickActionKey = 0, canDelete = true }) {
+function Payments({ data, filters, setFilters, run, userId, businessId, defaultPharmacyId = "", quickActionKey = 0, quickEditId = "", quickRepair = null, canDelete = true, onChoosePharmacy, pendingEntries = [] }) {
+  const pageVisible = React.useContext(PageVisibility);
   const [edit, setEdit] = useState(null);
+  const [repair, setRepair] = useState(null);
   const [formOpen, setFormOpen] = useState(false);
   const [pharmacyFilter, setPharmacyFilter] = useState("");
   const rows = data.payments.filter((row) => !filters.month || row.date?.startsWith(filters.month)).filter((row) => !pharmacyFilter || row.pharmacy_id === pharmacyFilter).sort(byCode);
-  const headers = canDelete ? ["Kode", "Tanggal", "Apotek", "Pembayaran diterima (Rp)", "Dicatat oleh", "Catatan", "Tindakan"] : ["Kode", "Tanggal", "Apotek", "Pembayaran diterima (Rp)", "Catatan"];
+  const headers = ["Apotek", "Pembayaran diterima (Rp)", "Rincian"];
   function closeForm() {
     setFormOpen(false);
   }
-  function openForm(row = null) {
+  function openForm(row = null, queued = null) {
     setEdit(row);
+    setRepair(queued);
     setFormOpen(true);
   }
   useEffect(() => {
-    if (quickActionKey) openForm();
+    if (edit && !canDelete) { setEdit(null); setFormOpen(false); if (formOpen && pageVisible) returnToStart(); }
+  }, [edit, canDelete, formOpen, pageVisible]);
+  useEffect(() => {
+    if (!quickActionKey) return;
+    if (quickEditId) { const record = canDelete && data.payments.find((row) => row.id === quickEditId); if (record) openForm(record); }
+    else openForm(null, quickRepair);
   }, [quickActionKey]);
-  return <CrudPage title="Catatan pembayaran" actionLabel="Tambah pembayaran" formTitle={edit ? "Ubah pembayaran" : "Tambah pembayaran"} formOpen={formOpen} onAdd={() => openForm()} closeForm={closeForm} form={<PaymentForm data={data} edit={edit} defaultPharmacyId={defaultPharmacyId} clear={closeForm} onSave={async (item) => {
-    const result = await run(() => saveMoneyRecord("payment", item, businessId), "Pembayaran tersimpan.");
+  return <CrudPage title="" actionLabel="Tambah pembayaran" formTitle={repair ? "Perbaiki pembayaran" : edit ? "Ubah pembayaran" : "Tambah pembayaran"} formOpen={formOpen && (!edit || canDelete)} onAdd={() => openForm()} closeForm={closeForm} form={<PaymentForm data={data} edit={edit} repair={repair} defaultPharmacyId={defaultPharmacyId} onChoosePharmacy={onChoosePharmacy} pendingEntries={pendingEntries} clear={closeForm} onSave={async (item) => {
+    const result = await run(() => saveMoneyRecord("payment", item, businessId, Boolean(repair)), "Pembayaran tersimpan.", { pharmacyId: item.pharmacy_id, receiptKind: "payment", requestId: item.request_id });
     return result;
-  }} />} filter={<><MonthFilter filters={filters} setFilters={setFilters} /><Lookup label="Filter pembayaran per apotek" value={pharmacyFilter} set={setPharmacyFilter} options={data.pharmacies} placeholder="Semua apotek" /></>} table={<Table headers={headers} rows={rows} render={(row) => {
-    const cells = [row.code, row.date, pharmacyName(data, row.pharmacy_id), money.format(row.amount_paid)];
-    if (canDelete) cells.push(creatorName(data, row.owner_id));
-    cells.push(row.notes);
-    if (canDelete) cells.push(<RowActions name={row.code || "pembayaran"} deleteLabel="Batalkan" onEdit={() => openForm(row)} onDelete={() => voidRecord("payment", row, run)} />);
+  }} />} filter={<><MonthFilter filters={filters} setFilters={setFilters} /><Lookup label="Apotek" value={pharmacyFilter} set={setPharmacyFilter} options={data.pharmacies} placeholder="Semua apotek" /></>} table={<Table className="payments-table" headers={headers} rows={rows} render={(row) => {
+    const cells = [pharmacyName(data, row.pharmacy_id), money.format(row.amount_paid), <details className="record-details"><summary>{row.date} · Rincian</summary><dl><div><dt>Kode</dt><dd>{row.code}</dd></div>{canDelete && <div><dt>Dicatat oleh</dt><dd>{creatorName(data, row.owner_id)}</dd></div>}<div><dt>Catatan</dt><dd>{row.notes || "—"}</dd></div></dl>{canDelete && <RowActions name={row.code || "pembayaran"} deleteLabel="Batalkan" onEdit={() => openForm(row)} onDelete={() => voidRecord("payment", row, run)} />}</details>];
     return cells;
   }} />} />;
 }
 
-function PaymentForm({ data, edit, defaultPharmacyId = "", clear, onSave }) {
-  const balances = balanceReportRows(data, {}, false);
-  const pharmacies = data.pharmacies.filter((pharmacy) => balances.some((row) => row.pharmacy_id === pharmacy.id && row.balance > 0) || pharmacy.id === edit?.pharmacy_id);
+function PaymentForm({ data, edit, repair, defaultPharmacyId = "", clear, onSave, onChoosePharmacy, pendingEntries = [] }) {
+  const balances = useMemo(() => balanceReportRows(data, {}, false), [data]);
+  const pharmacies = [...data.pharmacies].sort((a, b) => (balances.find((row) => row.pharmacy_id === b.id)?.balance || 0) - (balances.find((row) => row.pharmacy_id === a.id)?.balance || 0) || a.name.localeCompare(b.name));
   const eligibleDefaultPharmacyId = pharmacies.some((pharmacy) => pharmacy.id === defaultPharmacyId) ? defaultPharmacyId : "";
-  const [form, setForm, resetForm] = useFormDraft("payment", () => edit ? { ...edit, request_id: newRequestId() } : blankPayment(data, eligibleDefaultPharmacyId), edit?.id);
+  const [form, setForm, resetForm, restoredDraft, choosePharmacy] = useTransactionDraft("payment", () => edit ? { ...edit, request_id: newRequestId() } : blankPayment(data, eligibleDefaultPharmacyId), { editId: edit?.id, defaultPharmacyId: eligibleDefaultPharmacyId, onChoosePharmacy, repair });
   const balance = balances.find((row) => row.pharmacy_id === form.pharmacy_id)?.balance || 0;
   const proposed = Number(form.amount_paid || 0);
-  const resultingBalance = paymentResultingBalance(balance, proposed, edit?.amount_paid);
+  const originalPayment = edit?.pharmacy_id === form.pharmacy_id ? edit.amount_paid : 0;
+  const billBalance = paymentResultingBalance(balance, 0, originalPayment);
+  const due = Math.max(0, billBalance);
+  const pendingPayment = pendingEntries.some((entry) => entry.id !== form.request_id && entry.status !== "failed" && entry.name === "save_money_record" && entry.args.p_kind === "payment" && entry.args.p_document.pharmacy_id === form.pharmacy_id);
+  const resultingBalance = paymentResultingBalance(billBalance, proposed);
   function cancel() {
     resetForm();
     clear?.();
   }
   return <FormGrid onSubmit={async () => { const result = await onSave(form); if (result?.ok) cancel(); return result; }}>
-    <Field label="Tanggal" type="date" value={form.date} set={(date) => setForm({ ...form, date })} required />
-    <Lookup label="Apotek" value={form.pharmacy_id} set={(pharmacy_id) => setForm({ ...form, pharmacy_id })} options={pharmacies} placeholder={pharmacies.length ? "Cari apotek yang memiliki tagihan" : "Tidak ada apotek dengan sisa tagihan"} required />
-    {form.pharmacy_id && <Metric className="wide" label={balance < 0 ? "Kelebihan pembayaran" : "Sisa tagihan"} value={money.format(Math.abs(balance))} tone={balance > 0 ? "amber" : "green"} />}
-    <Field label="Pembayaran diterima (Rp)" type="number" value={form.amount_paid} set={(amount_paid) => setForm({ ...form, amount_paid })} required />
-    {form.pharmacy_id && <div className={`wide payment-preview${resultingBalance < 0 ? " warning" : ""}`} role="status"><span>Pembayaran yang diajukan <strong>{money.format(proposed)}</strong></span><span>{resultingBalance < 0 ? "Kelebihan pembayaran setelah disimpan" : "Sisa tagihan setelah disimpan"} <strong>{money.format(Math.abs(resultingBalance))}</strong></span>{resultingBalance < 0 && <b>Pembayaran melebihi sisa tagihan. Kelebihan tetap diperbolehkan.</b>}</div>}
-    <Field label="Catatan" value={form.notes} set={(notes) => setForm({ ...form, notes })} wide textarea />
-    <Actions editing={Boolean(edit)} clear={cancel} />
+    {restoredDraft && <p className="wide form-note" role="status">Draf dipulihkan. Periksa sebelum menyimpan.</p>}
+    <div className="wide payment-context"><Lookup label="Apotek" value={form.pharmacy_id} set={choosePharmacy} options={pharmacies} placeholder="Cari nama atau kode apotek" required />
+      {form.pharmacy_id && <div className="payment-balance"><span>{billBalance < 0 ? "Kelebihan pembayaran" : edit ? "Tagihan sebelum catatan ini" : "Sisa tagihan"}</span><strong>{money.format(Math.abs(billBalance))}</strong></div>}
+    </div>
+    <div className="wide payment-amount">
+      <Field label="Pembayaran diterima (Rp)" type="number" value={form.amount_paid} set={(amount_paid) => setForm({ ...form, amount_paid })} required />
+      <div className="full-payment-action"><button type="button" className="secondary" disabled={!form.pharmacy_id || !due || pendingPayment} onClick={() => setForm({ ...form, amount_paid: String(due) })}>Bayar lunas</button></div>
+      {pendingPayment && <small className="wide stock-hint">Ada pembayaran di antrean. Tunggu sinkronisasi.</small>}
+    </div>
+    {form.pharmacy_id && proposed > 0 && <div className={`wide payment-preview${resultingBalance < 0 ? " warning" : ""}`} role="status"><span>{resultingBalance < 0 ? "Kelebihan pembayaran setelah disimpan" : "Sisa tagihan setelah disimpan"} <strong>{money.format(Math.abs(resultingBalance))}</strong></span>{resultingBalance < 0 && <b>Pembayaran melebihi sisa tagihan. Kelebihan tetap diperbolehkan.</b>}</div>}
+    <details className="wide transaction-extra" open={Boolean(edit || repair || restoredDraft)} onInvalidCapture={(event) => { event.currentTarget.open = true; }}><summary>Tanggal & catatan <span>{form.date}</span></summary><div>
+      <Field label="Tanggal" type="date" value={form.date} set={(date) => setForm({ ...form, date })} required />
+      <Field label="Catatan" value={form.notes} set={(notes) => setForm({ ...form, notes })} wide textarea />
+    </div></details>
+    <div className="wide payment-summary"><Actions editing={Boolean(edit)} clear={cancel} back={clear} actionLabel={edit ? "Perbarui pembayaran" : "Simpan pembayaran"} /></div>
   </FormGrid>;
 }
 
@@ -999,7 +1265,8 @@ function Finance({ data, filters, setFilters }) {
       <Metric label="Pengeluaran usaha tercatat (Rp)" value={money.format(operatingOut)} tone="red" />
       <Metric label="Arus kas tercatat bersih (Rp)" value={money.format(netCash)} tone={netCash < 0 ? "red" : "green"} />
       <Metric label="Nilai stok dikirim (harga beli, bukan kas, Rp)" value={money.format(t.modal_delivered)} />
-      <Metric label={balanceLabel(filters)} value={money.format(t.unpaid)} tone="amber" />
+      <Metric label="Tagihan belum dibayar (Rp)" value={money.format(t.outstanding)} tone="amber" />
+      <Metric label="Kredit pelanggan (Rp)" value={money.format(t.credits)} />
       <Metric label={filters.pharmacyId ? "Laba penjualan setelah kerugian stok, belum dialokasikan pengeluaran (Rp)" : "Laba setelah kerugian & pengeluaran (Rp)"} value={money.format(t.profit)} tone={t.profit < 0 ? "red" : "green"} />
       <Metric label="Nilai sisa stok (harga jual, Rp)" value={money.format(t.inventory_value)} />
     </section>
@@ -1013,10 +1280,13 @@ function Reports({ data, filters, setFilters }) {
   const stockRows = stockReportRows(data, filters);
   const balanceRows = balanceReportRows(data, filters);
   const t = totals(data, filters);
+  const pharmacyRevenueLabel = filters.month ? "Pendapatan penjualan hingga akhir bulan (Rp)" : "Pendapatan penjualan periode ini (Rp)";
   const summary = [
-    ["Pendapatan penjualan (Rp)", money.format(t.omzet)],
+    ["Pendapatan penjualan periode ini (Rp)", money.format(t.omzet)],
     ["Pembayaran diterima (Rp)", money.format(t.paid)],
-    [balanceLabel(filters), money.format(t.unpaid)],
+    ...(filters.startDate && !filters.month
+      ? [[balanceLabel(filters), money.format(t.unpaid)]]
+      : [["Tagihan belum dibayar (Rp)", money.format(t.outstanding)], ["Kredit pelanggan (Rp)", money.format(t.credits)]]),
     ["Nilai stok sebelum penjualan & retur (Rp)", money.format(t.modal)],
     ["Nilai stok dikirim (harga beli, Rp)", money.format(t.modal_delivered)],
     ["Diretur (unit)", t.returned],
@@ -1050,12 +1320,12 @@ function Reports({ data, filters, setFilters }) {
       </section>
       {invalidRange && <div className="error-panel" role="alert"><strong>Rentang tanggal tidak valid.</strong><span>Tanggal mulai harus sama dengan atau sebelum tanggal akhir.</span></div>}
       <MetricNotes filters={filters} />
-       <p className="muted">Ringkasan, tabel, dan ekspor mengikuti apotek pilihan. Pendapatan penjualan dan saldo tagihan mencakup riwayat yang diperlukan sampai akhir periode; pembayaran diterima, laba penjualan, retur, dan pengeluaran mengikuti aktivitas periode. Pengeluaran bersama tidak dialokasikan saat satu apotek dipilih.</p>
+      <p className="muted">Ringkasan, tabel, dan ekspor mengikuti apotek pilihan. {filters.month && "Pendapatan pada tabel apotek mencakup seluruh catatan sampai akhir bulan. "}Pembayaran, laba penjualan, retur, dan pengeluaran mengikuti periode pilihan. Pengeluaran bersama belum dialokasikan ke apotek.</p>
       <section className="cards">{summary.map(([label, value]) => <Metric key={label} label={label} value={value} />)}</section>
       <h3>Laporan stok</h3>
       <Table mobileCards={false} headers={["Apotek", "Produk", "Stok awal (unit)", "Dikirim (unit)", "Terjual (unit)", "Diretur (unit)", "Sisa stok (unit)", "Kerugian stok rusak/kedaluwarsa (Rp)"]} rows={stockRows} render={(row) => [row.pharmacy, row.product, row.last_stock, row.sent, row.sold, row.returned, row.remaining, money.format(row.stock_loss)]} />
       <h3>Penjualan &amp; pembayaran apotek</h3>
-      <Table mobileCards={false} headers={["Apotek", "Pendapatan penjualan (Rp)", "Pembayaran diterima (Rp)", balanceLabel(filters), "Nilai stok sebelum penjualan & retur (Rp)", "Nilai stok dikirim (harga beli, Rp)", "Laba penjualan (Rp)", "Pembayaran dikurangi HPP (Rp)"]} rows={moneyRows} render={(row) => [row.pharmacy, money.format(row.omzet), money.format(row.paid), money.format(row.balance), money.format(row.modal), money.format(row.modal_delivered), money.format(row.profit), money.format(row.cash_earned)]} />
+      <Table mobileCards={false} headers={["Apotek", pharmacyRevenueLabel, "Pembayaran diterima (Rp)", balanceLabel(filters), "Nilai stok sebelum penjualan & retur (Rp)", "Nilai stok dikirim (harga beli, Rp)", "Laba penjualan (Rp)", "Pembayaran dikurangi HPP (Rp)"]} rows={moneyRows} render={(row) => [row.pharmacy, money.format(row.omzet), money.format(row.paid), money.format(row.balance), money.format(row.modal), money.format(row.modal_delivered), money.format(row.profit), money.format(row.cash_earned)]} />
     </>
   );
 }
@@ -1075,33 +1345,36 @@ function AuthScreen({ theme, toggleTheme }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState("");
-  async function resend() {
-    if (!email) return setMessage("Masukkan email terlebih dahulu.");
-    const { error } = await supabase.auth.resend({
-      type: "signup",
-      email,
-      options: { emailRedirectTo: window.location.origin },
-    });
-    setMessage(error ? friendlySupabaseError(error) : "Email konfirmasi baru telah dikirim.");
-  }
+  const [pending, setPending] = useState("");
+  const submitting = useRef(false);
   async function submit(mode) {
-    const { error } = mode === "signup"
-      ? await supabase.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin } })
-      : await supabase.auth.signInWithPassword({ email, password });
-    setMessage(error ? friendlySupabaseError(error) : "Jika konfirmasi diperlukan, periksa email Anda lalu masuk.");
+    if (submitting.current) return;
+    if (!email.trim()) return setMessage("Masukkan email terlebih dahulu.");
+    submitting.current = true; setPending(mode); setMessage("");
+    try {
+      const credentials = { email: email.trim(), password };
+      const { error } = mode === "resend"
+        ? await supabase.auth.resend({ type: "signup", email: credentials.email, options: { emailRedirectTo: window.location.origin } })
+        : mode === "signup"
+          ? await supabase.auth.signUp({ ...credentials, options: { emailRedirectTo: window.location.origin } })
+          : await supabase.auth.signInWithPassword(credentials);
+      if (error) throw error;
+      setMessage(mode === "resend" ? "Email konfirmasi baru telah dikirim." : mode === "signup" ? "Periksa email Anda untuk konfirmasi akun." : "");
+    } catch (error) { setMessage(friendlySupabaseError(error)); }
+    finally { submitting.current = false; setPending(""); }
   }
   return <ShellMessage title="FIFA Herbal" text="Masuk untuk menyinkronkan data usaha Anda." theme={theme} toggleTheme={toggleTheme}>
-    <div className="auth-card">
-      <label>Email<input type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} /></label>
-      <label>Kata sandi<input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} /></label>
+    <form className="auth-card" aria-busy={Boolean(pending)} onSubmit={(event) => { event.preventDefault(); return submit(event.nativeEvent.submitter?.value || "signin"); }}>
+      <label>Email<input type="email" autoComplete="username" required disabled={Boolean(pending)} value={email} onChange={(event) => setEmail(event.target.value)} /></label>
+      <label>Kata sandi<input type="password" autoComplete="current-password" required disabled={Boolean(pending)} value={password} onChange={(event) => setPassword(event.target.value)} /></label>
       <div className="inline">
-        <button onClick={() => submit("signin")}>Masuk</button>
-        <button className="secondary" onClick={() => submit("signup")}>Buat akun</button>
-        <button className="secondary" onClick={resend}>Kirim ulang konfirmasi</button>
+        <button type="submit" value="signin" disabled={Boolean(pending)}>{pending === "signin" ? "Masuk…" : "Masuk"}</button>
+        <button type="submit" value="signup" className="secondary" disabled={Boolean(pending)}>{pending === "signup" ? "Membuat akun…" : "Buat akun"}</button>
+        <button type="button" className="secondary" disabled={Boolean(pending)} onClick={() => submit("resend")}>{pending === "resend" ? "Mengirim…" : "Kirim ulang konfirmasi"}</button>
       </div>
       {message && <p className="muted" role="status">{message}</p>}
       <small className="muted">Versi {APP_VERSION}</small>
-    </div>
+    </form>
   </ShellMessage>;
 }
 
@@ -1129,9 +1402,9 @@ function CrudPage({ title, form, table, search, query, setQuery, searchOptions =
   return <>
     <section className="panel toolbar-panel">
       <div className="section-head">
-        <div>
+        {title && <div>
           <h3>{title}</h3>
-        </div>
+        </div>}
         {onAdd && <button type="button" onClick={onAdd}><Plus /> <span>{actionLabel}</span></button>}
       </div>
       {!onAdd && form}
@@ -1143,23 +1416,28 @@ function CrudPage({ title, form, table, search, query, setQuery, searchOptions =
 }
 
 function Dialog({ title, open, onClose, children }) {
+  const pageVisible = React.useContext(PageVisibility);
+  const shown = Boolean(open && pageVisible);
   const dialogRef = useRef(null);
   const triggerRef = useRef(null);
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (open && !dialog.open) {
+    if (shown && !dialog.open) {
       triggerRef.current = document.activeElement;
       dialog.showModal();
+      window.dispatchEvent(new Event("herbal-dialog-open"));
       document.body.classList.add("dialog-open");
-    } else if (!open && dialog.open) {
+    } else if (!shown && dialog.open) {
       dialog.close();
       document.body.classList.remove("dialog-open");
       if (triggerRef.current?.isConnected) triggerRef.current.focus({ preventScroll: true });
     }
     return () => document.body.classList.remove("dialog-open");
-  }, [open]);
+  }, [shown]);
   function close() {
-    if (!dialogRef.current?.querySelector('form[aria-busy="true"]')) onClose?.();
+    if (dialogRef.current?.querySelector('form[aria-busy="true"]')) return;
+    onClose?.();
+    returnToStart();
   }
   function containFocus(event) {
     if (event.key !== "Tab") return;
@@ -1193,35 +1471,70 @@ function useFormDraft(kind, initial, recordId = "new") {
   function load() {
     const value = initial();
     try {
-      const saved = JSON.parse(sessionStorage.getItem(key));
+      let saved = JSON.parse(sessionStorage.getItem(key));
+      if (!saved && String(recordId).startsWith("new:")) { const legacy = JSON.parse(sessionStorage.getItem(`herbal_draft:v1:${scope}:${kind}:new`)); if (legacy?.pharmacy_id === String(recordId).slice(4)) saved = legacy; }
       const valid = saved && typeof saved === "object" && !Array.isArray(saved) && Object.keys(value).every((field) => field in saved);
-      const validItems = !value.items || (Array.isArray(saved?.items) && saved.items.length && saved.items.every((item) => item && typeof item === "object" && Object.keys(value.items[0] || {}).every((field) => field in item)));
-      if (valid && validItems) return { key, value: saved };
+      const validItems = !value.items || (Array.isArray(saved?.items) && saved.items.length && saved.items.every((item) => item && typeof item === "object" && Object.keys(value.items[0] || {}).every((field) => field in item || ["lot_number", "expires_on"].includes(field))));
+      if (valid && validItems) return { key, value: String(recordId).startsWith("new:") && !saved.pharmacy_id ? { ...saved, pharmacy_id: String(recordId).slice(4) } : saved, restored: true };
     } catch {
       // A corrupt draft or unavailable storage must not block data entry.
     }
-    return { key, value };
+    return { key, value, restored: false };
   }
   const [state, setState] = useState(load);
   const current = state.key === key ? state : load();
   if (state.key !== key) setState(current);
   function setForm(value) {
-    setState({ key, value });
+    setState({ key, value, restored: current.restored, changed: true });
     try {
       sessionStorage.setItem(key, JSON.stringify(value));
     } catch {
       // Keep the form usable when browser storage is blocked or full.
     }
   }
+  function moveDraft(value, nextRecordId) {
+    if (!current.changed && !current.restored) return true;
+    const nextKey = `herbal_draft:v1:${scope}:${kind}:${nextRecordId}`;
+    try {
+      if (sessionStorage.getItem(nextKey)) return false;
+      sessionStorage.setItem(nextKey, JSON.stringify(value));
+    } catch {
+      return false;
+    }
+    setState({ ...current, key: nextKey, value });
+    try { sessionStorage.removeItem(key); } catch { /* The destination already holds the draft. */ }
+    return true;
+  }
   function resetForm() {
     setState({ key, value: initial() });
     try {
       sessionStorage.removeItem(key);
+      if (String(recordId).startsWith("new:")) {
+        const legacyKey = `herbal_draft:v1:${scope}:${kind}:new`;
+        const legacy = JSON.parse(sessionStorage.getItem(legacyKey));
+        if (legacy?.request_id && legacy.request_id === current.value.request_id) sessionStorage.removeItem(legacyKey);
+      }
     } catch {
       // Storage may be unavailable in private browsing.
     }
   }
-  return [current.value, setForm, resetForm];
+  return [current.value, setForm, resetForm, current.restored, moveDraft];
+}
+
+function useTransactionDraft(kind, initial, { editId, repair, defaultPharmacyId, onChoosePharmacy }) {
+  const recordId = repair ? `repair:${repair.form.request_id}` : editId || (defaultPharmacyId ? `new:${defaultPharmacyId}` : "new");
+  const [form, setForm, resetForm, restoredDraft, moveDraft] = useFormDraft(kind, () => repair?.form || initial(), recordId);
+  function choosePharmacy(pharmacy_id) {
+    const next = { ...form, pharmacy_id };
+    if (!editId && !repair && onChoosePharmacy && pharmacy_id && pharmacy_id !== defaultPharmacyId) {
+      if (defaultPharmacyId || moveDraft(next, `new:${pharmacy_id}`)) {
+        onChoosePharmacy(pharmacy_id);
+        return;
+      }
+    }
+    setForm(next);
+  }
+  return [form, setForm, resetForm, restoredDraft, choosePharmacy];
 }
 
 function FormGrid({ children, onSubmit }) {
@@ -1251,7 +1564,7 @@ function FormGrid({ children, onSubmit }) {
   </form>;
 }
 
-function Field({ label, value, set, type = "text", required = false, wide = false, textarea = false, options = [], min, max, hint }) {
+function Field({ label, value, set, type = "text", required = false, wide = false, textarea = false, options = [], min, max, hint, stepper = false, stepperLabel = label }) {
   const Tag = textarea ? "textarea" : "input";
   const numeric = type === "number";
   const digits = numeric ? digitsOnly(value) : "";
@@ -1265,12 +1578,17 @@ function Field({ label, value, set, type = "text", required = false, wide = fals
   if (!textarea && type === "search" && choices.length) {
     return <Lookup label={label} value={value || ""} set={set} options={choices.map((name) => ({ id: name, name: displayName(name) }))} placeholder="Cari" freeform className={wide ? "wide" : ""} />;
   }
-  return <label className={wide ? "wide" : ""}><span>{label}{required && <span aria-hidden="true"> *</span>}</span><Tag ref={inputRef} aria-describedby={hint ? `${listId}-hint` : undefined} type={numeric ? "text" : type} inputMode={numeric ? "numeric" : undefined} value={numeric ? (digits ? numbers.format(Number(digits)) : "") : value || ""} min={min} max={max} onChange={(event) => set(numeric ? digitsOnly(event.target.value) : event.target.value)} required={required} />
-    {hint && <small id={`${listId}-hint`} className="stock-hint">{hint}</small>}
-  </label>;
+  const caption = <span>{label}{required && <span aria-hidden="true"> *</span>}</span>;
+  const input = <Tag id={listId} ref={inputRef} aria-describedby={hint ? `${listId}-hint` : undefined} type={numeric ? "text" : type} inputMode={numeric ? "numeric" : undefined} value={numeric ? (digits ? numbers.format(Number(digits)) : "") : value || ""} min={min} max={max} onChange={(event) => set(numeric ? digitsOnly(event.target.value) : event.target.value)} required={required} />;
+  const help = hint && <small id={`${listId}-hint`} className="stock-hint">{hint}</small>;
+  if (numeric && stepper) {
+    const minimum = Number(min ?? 1), maximum = Number(max ?? Infinity), amount = Number(digits || 0);
+    return <div className={`quantity-field${wide ? " wide" : ""}`}><label htmlFor={listId}>{caption}</label><div className="quantity-control"><button type="button" className="secondary" aria-label={`Kurangi ${stepperLabel}`} disabled={amount <= minimum || maximum < minimum} onClick={() => set(stepQuantity(digits, -1, minimum, maximum))}>−</button>{input}<button type="button" className="secondary" aria-label={`Tambah ${stepperLabel}`} disabled={amount >= maximum || maximum < minimum} onClick={() => set(stepQuantity(digits, 1, minimum, maximum))}>+</button></div>{help}</div>;
+  }
+  return <label className={wide ? "wide" : ""}>{caption}{input}{help}</label>;
 }
 
-function Lookup({ label, value, set, options, placeholder = "Pilih", required = false, showLabel = true, className = "", freeform = false }) {
+function Lookup({ label, value, set, options, placeholder = "Pilih", required = false, showLabel = true, className = "", freeform = false, optionDetail }) {
   const inputId = useId();
   const inputRef = useRef(null);
   const [portalContainer, setPortalContainer] = useState(null);
@@ -1281,7 +1599,7 @@ function Lookup({ label, value, set, options, placeholder = "Pilih", required = 
     {showLabel && <span>{label}{required && <span aria-hidden="true"> *</span>}</span>}
     <Combobox.Root items={items} value={freeform ? undefined : value || null} inputValue={freeform ? value || "" : undefined} onValueChange={(next) => set(next || "")} onInputValueChange={freeform ? (next) => set(next) : undefined} filter={matchesLookup} required={required} autoHighlight>
       <Combobox.InputGroup className="lookup-control">
-        <Combobox.Input ref={inputRef} id={inputId} aria-label={label} placeholder={placeholder} className="lookup-input" type={freeform ? "search" : "text"} />
+        <Combobox.Input ref={inputRef} id={inputId} aria-label={label} placeholder={placeholder} className="lookup-input" type={freeform ? "search" : "text"} title={!freeform ? sorted.find((row) => row.id === value)?.name : undefined} />
       </Combobox.InputGroup>
       <Combobox.Portal container={portalContainer}>
         <Combobox.Positioner className="lookup-positioner" sideOffset={4} align="start">
@@ -1289,7 +1607,7 @@ function Lookup({ label, value, set, options, placeholder = "Pilih", required = 
             <Combobox.Empty className="lookup-empty">Tidak ada pilihan yang sesuai.</Combobox.Empty>
             <Combobox.List className="lookup-list" aria-label={label}>
               {(row) => <Combobox.Item className="lookup-option" key={row.id} value={row.id}>
-                <span>{row.name}</span>{row.code && <small>{row.code}</small>}
+                <span>{row.name}</span>{(row.code || optionDetail) && <small>{[row.code, optionDetail?.(row)].filter(Boolean).join(" · ")}</small>}
               </Combobox.Item>}
             </Combobox.List>
           </Combobox.Popup>
@@ -1312,21 +1630,30 @@ function matchesLookup(row, text) {
   return !typed || [row.name, row.code, lookupLabel(row)].some((value) => lookupText(value).includes(typed));
 }
 
-function Lines({ label, rows, products, qtyKey, set, stockLimit }) {
+function Lines({ label, rows, products, qtyKey, set, stock, stockLimit, showLots = false }) {
   function update(index, patch) {
     set(rows.map((row, i) => i === index ? { ...row, ...patch } : row));
   }
-  return <div className="wide line-box"><span>{label}</span>{rows.map((row, index) => (
-    <div className="line" key={index}>
-      <Lookup label="Produk" value={row.product_id} set={(product_id) => update(index, product_id === row.product_id ? { product_id } : { product_id, purchase_price: undefined, selling_price: undefined })} options={products} placeholder="Cari produk" required />
-      <Field label="Jumlah (unit)" type="number" min="1" max={stockLimit && row.product_id ? stockLimit(row, index) : undefined} hint={stockLimit && row.product_id ? `Tersedia untuk baris ini: ${stockLimit(row, index)} unit, setelah dikurangi baris lainnya.` : undefined} value={row[qtyKey]} set={(value) => update(index, { [qtyKey]: value })} required />
-      <button className="secondary" type="button" disabled={rows.length === 1} onClick={() => set(rows.filter((_row, i) => i !== index))}>Hapus</button>
-    </div>
-  ))}<button className="secondary" type="button" onClick={() => set([...rows, { product_id: "", [qtyKey]: 1 }])}>Tambah produk</button></div>;
+  const stockText = stock ? (product) => `Sisa stok ${numbers.format(Math.max(0, stock.get(product.id) || 0))} unit` : undefined;
+  return <div className="wide line-box" role="group" aria-label={label}>{rows.map((row, index) => {
+    const product = products.find((item) => item.id === row.product_id);
+    const limit = stockLimit && row.product_id ? stockLimit(row, index) : undefined;
+    const detail = stockText && product ? stockText(product) : "";
+    return <div className="line" key={index}>
+      <details className={`product-picker${product ? " selected" : ""}`} key={row.product_id || "new"} open={!product} onInvalidCapture={(event) => { event.currentTarget.open = true; }}>
+        <summary aria-label={product ? `Ganti produk ${product.name}${detail ? `, ${detail}` : ""}` : "Pilih produk"}><span className="product-picker-name"><strong>{product?.name || "Pilih produk"}</strong>{detail && <small>{detail}</small>}</span><span>Ganti</span></summary>
+        <Lookup label="Produk" value={row.product_id} set={(product_id) => update(index, product_id === row.product_id ? { product_id } : { product_id, purchase_price: undefined, selling_price: undefined })} options={products} optionDetail={stockText} placeholder="Cari produk" required />
+      </details>
+      <Field label="Jumlah (unit)" type="number" min="1" max={limit} hint={limit != null && (!stock || limit !== Math.max(0, stock.get(row.product_id) || 0)) ? `Bisa dicatat ${numbers.format(limit)} unit` : undefined} value={row[qtyKey]} set={(value) => update(index, { [qtyKey]: value })} stepper stepperLabel={`jumlah ${product?.name || `baris ${index + 1}`}`} required />
+      <button className="secondary icon-button" type="button" aria-label={`Hapus ${product?.name || `baris ${index + 1}`}`} title="Hapus produk" disabled={rows.length === 1} onClick={() => set(rows.filter((_row, i) => i !== index))}><X /></button>
+      {showLots && <details className="wide lot-fields"><summary>Batch dan kedaluwarsa (opsional)</summary><div className="summary-grid"><Field label="Nomor batch" value={row.lot_number || ""} set={(lot_number) => update(index, { lot_number })} /><Field label="Tanggal kedaluwarsa" type="date" value={row.expires_on || ""} set={(expires_on) => update(index, { expires_on })} /></div><p className="form-hint">Gunakan pengiriman terpisah bila satu produk berasal dari batch berbeda.</p></details>}
+    </div>;
+  })}<button className="secondary" type="button" onClick={() => set([...rows, { product_id: "", [qtyKey]: 1 }])}><Plus />Tambah produk</button></div>;
 }
 
-function Actions({ editing, clear, actionLabel }) {
-  return <div className="wide form-actions"><button type="submit"><Save /> <span>{actionLabel || (editing ? "Perbarui" : "Simpan")}</span></button>{editing && <button type="button" className="secondary" onClick={clear}><X /> <span>Batal ubah</span></button>}</div>;
+function Actions({ editing, clear, actionLabel, back }) {
+  function leave(action) { action?.(); returnToStart(); }
+  return <div className="wide form-actions"><button type="submit"><Save /> <span>{actionLabel || (editing ? "Perbarui" : "Simpan")}</span></button>{editing && <button type="button" className="secondary" onClick={() => leave(clear)}><X /> <span>Batal ubah</span></button>}{!editing && back && <button type="button" className="secondary" title="Draf tetap tersimpan" onClick={() => leave(back)}>Kembali</button>}</div>;
 }
 
 function RowActions({ onEdit, onDelete, name = "catatan", deleteLabel = "Hapus" }) {
@@ -1387,32 +1714,18 @@ function deliveryItemsForBatch(data, batchId) {
     .sort((a, b) => productName(data, a.product_id).localeCompare(productName(data, b.product_id)));
 }
 
-async function loadBusinessContext(user) {
+async function loadBusinessContext(user, businessId = "") {
   try {
     const claimedInvites = await acceptBusinessInvites(user);
     if (claimedInvites) await sleep(250);
-    let memberships = await loadMemberships(user.id);
+    let memberships = await loadMemberships(user.id, businessId);
     if (!memberships?.length && claimedInvites) {
       await sleep(750);
-      memberships = await loadMemberships(user.id);
+      memberships = await loadMemberships(user.id, businessId);
     }
 
-    let membership = memberships?.[0];
-    if (!membership) {
-      const { data: business, error: businessError } = await supabase
-        .from("businesses")
-        .upsert({ owner_id: user.id, name: "My business" }, { onConflict: "owner_id" })
-        .select()
-        .single();
-      if (businessError) throw businessError;
-      const { data: ownerMembership, error: ownerError } = await supabase
-        .from("business_members")
-        .upsert({ business_id: business.id, user_id: user.id, email: user.email || "", role: "owner" }, { onConflict: "business_id,user_id" })
-        .select()
-        .single();
-      if (ownerError) throw ownerError;
-      return { business, role: ownerMembership.role };
-    }
+    const membership = memberships?.[0];
+    if (!membership) throw Object.assign(new Error("Minta pemilik usaha memeriksa akses Anda."), { code: "business_access_required" });
 
     const { data: business, error: businessError } = await supabase
       .from("businesses")
@@ -1427,20 +1740,51 @@ async function loadBusinessContext(user) {
   }
 }
 
-async function loadMemberships(userId) {
-  const { data, error } = await supabase
+async function createBusinessContext(user) {
+  const { data: existing, error: lookupError } = await supabase.from("businesses").select("*").eq("owner_id", user.id).maybeSingle();
+  if (lookupError) throw lookupError;
+  let business = existing;
+  if (!business) {
+    const { data, error } = await supabase.from("businesses").upsert({ owner_id: user.id, name: "Usaha saya" }, { onConflict: "owner_id" }).select().single();
+    if (error) throw error;
+    business = data;
+  }
+  const { data: membership, error } = await supabase.from("business_members").upsert({ business_id: business.id, user_id: user.id, email: user.email || "", role: "owner" }, { onConflict: "business_id,user_id" }).select().single();
+  if (error) throw error;
+  return { business, role: membership.role };
+}
+
+async function loadMemberships(userId, businessId = "") {
+  let query = supabase
     .from("business_members")
     .select("*")
-    .eq("user_id", userId)
-    .order("created_at", { ascending: false })
-    .limit(1);
+    .eq("user_id", userId);
+  if (businessId) query = query.eq("business_id", businessId);
+  const { data, error } = await query.order("created_at", { ascending: false }).limit(1);
   if (error) throw error;
   return data || [];
 }
 
+async function loadCurrentData(context, userId) {
+  const businessId = context.business?.id;
+  function currentRole(data) {
+    if (!businessId) return context.role;
+    const role = data.businessMembers.find((member) => member.business_id === businessId && member.user_id === userId)?.role;
+    if (!["owner", "salesperson"].includes(role)) throw Object.assign(new Error("Minta pemilik usaha memeriksa akses Anda."), { code: "business_access_required" });
+    return role;
+  }
+  let data = normalizeData(await loadAll(businessId, context.role));
+  let role = currentRole(data);
+  if (role === "owner" && context.role !== "owner") {
+    data = normalizeData(await loadAll(businessId, "owner"));
+    role = currentRole(data);
+  }
+  return { context: { ...context, role }, data: role === "owner" ? data : offlineDataForRole(data, role, userId) };
+}
+
 async function loadAll(businessId, role) {
   const ownerOnly = role === "owner";
-  const [products, pharmacies, deliveryBatches, deliveryItems, salesReports, salesItems, inventoryReturns, payments, supplierPayments, expenses, businessMembers, businessInvites, auditLogs] = await Promise.all([
+  const [products, pharmacies, deliveryBatches, deliveryItems, salesReports, salesItems, inventoryReturns, payments, supplierPayments, expenses, businessMembers, businessInvites, auditLogs, stockCounts, monthlyReviews, pharmacyFollowups] = await Promise.all([
     select("products", businessId),
     select("pharmacies", businessId),
     select("delivery_batches", businessId),
@@ -1454,6 +1798,9 @@ async function loadAll(businessId, role) {
     select("business_members", businessId),
     ownerOnly ? selectOptional("business_invites", businessId, missingInviteSchema) : Promise.resolve([]),
     ownerOnly ? selectOptional("audit_logs", businessId, missingAuditSchema) : Promise.resolve([]),
+    ownerOnly ? select("stock_counts", businessId) : Promise.resolve([]),
+    ownerOnly ? select("monthly_reviews", businessId) : Promise.resolve([]),
+    select("pharmacy_followups", businessId),
   ]);
   return {
     products,
@@ -1469,6 +1816,9 @@ async function loadAll(businessId, role) {
     businessMembers,
     businessInvites,
     auditLogs,
+    stockCounts,
+    monthlyReviews,
+    pharmacyFollowups,
   };
 }
 
@@ -1503,6 +1853,9 @@ async function acceptBusinessInvites(user) {
 }
 
 const TABLE_ORDER_COLUMNS = {
+  stock_counts: "id",
+  monthly_reviews: "id",
+  pharmacy_followups: "id",
   products: "id",
   pharmacies: "id",
   delivery_batches: "id",
@@ -1520,16 +1873,32 @@ const TABLE_ORDER_COLUMNS = {
 
 async function select(table, businessId) {
   const rows = [];
+  const seen = new Set();
   const pageSize = 1000;
   const idColumn = TABLE_ORDER_COLUMNS[table];
+  let total = null;
   if (!idColumn) throw new Error(`Urutan halaman untuk ${table} belum tersedia.`);
-  for (let from = 0; ; from += pageSize) {
-    let query = supabase.from(table).select("*").order("created_at").order(idColumn).range(from, from + pageSize - 1);
+  for (let from = 0; ;) {
+    let query = supabase.from(table).select("*", from === 0 ? { count: "exact" } : undefined).order("created_at").order(idColumn).range(from, from + pageSize - 1);
     if (businessId) query = query.eq("business_id", businessId);
-    const { data, error } = await query;
+    const { data, error, count } = await query;
     if (error) throw error;
-    rows.push(...(data || []));
-    if (!data || data.length < pageSize) return rows;
+    if (!Array.isArray(data)) throw new Error("Data yang diterima tidak lengkap. Perbarui lalu coba lagi.");
+    if (from === 0 && Number.isSafeInteger(count) && count >= 0) total = count;
+    if (!data.length) {
+      if (total !== null && rows.length < total) throw new Error("Data belum lengkap. Perbarui lalu coba lagi.");
+      return rows;
+    }
+    for (const row of data) {
+      const id = row?.[idColumn];
+      if (!id) throw new Error("Data yang diterima tidak lengkap. Perbarui lalu coba lagi.");
+      const key = table === "business_members" ? `${row.business_id}:${id}` : id;
+      if (seen.has(key)) throw new Error("Data halaman berulang. Perbarui lalu coba lagi.");
+      seen.add(key);
+    }
+    rows.push(...data);
+    if (total !== null && rows.length >= total) return rows;
+    from += data.length;
   }
 }
 
@@ -1648,7 +2017,7 @@ function blankSupplierPayment(data) {
 }
 
 function deliveryForEdit(data, batch) {
-  return { ...batch, request_id: newRequestId(), items: deliveryItemsForBatch(data, batch.id).map((item) => ({ product_id: item.product_id, quantity_sent: item.quantity_sent, purchase_price: item.purchase_price })) };
+  return { ...batch, request_id: newRequestId(), items: deliveryItemsForBatch(data, batch.id).map((item) => ({ product_id: item.product_id, quantity_sent: item.quantity_sent, purchase_price: item.purchase_price, ...(item.lot_number != null || item.expires_on != null ? { lot_number: item.lot_number || "", expires_on: item.expires_on || "" } : {}) })) };
 }
 
 function saleForEdit(data, sale) {
@@ -1724,7 +2093,7 @@ function exportMonthlyReport(filters, summary, stockRows, moneyRows) {
   const month = reportPeriod(filters);
   const lines = [
     ["Laporan periode", month],
-    ["Cakupan", "Ringkasan: semua apotek; tabel: " + (filters.pharmacyId ? moneyRows[0]?.pharmacy || "Apotek pilihan" : "Semua apotek")],
+    ["Apotek", filters.pharmacyId ? moneyRows[0]?.pharmacy || "Apotek pilihan" : "Semua apotek"],
     ["Definisi", metricNotes(filters)],
     ["Ringkasan apotek", "Pendapatan penjualan mengikuti periode tagihan; pembayaran mengikuti periode pilihan; laba penjualan mengikuti periode aktivitas. Pembayaran dikurangi HPP belum dikurangi pengeluaran dan kerugian stok."],
     [],
@@ -1737,7 +2106,7 @@ function exportMonthlyReport(filters, summary, stockRows, moneyRows) {
     ...stockRows.map((row) => [row.pharmacy, row.product, row.last_stock, row.sent, row.sold, row.returned, row.remaining, row.stock_loss]),
     [],
     ["Keuangan apotek"],
-    ["Apotek", "Pendapatan penjualan (Rp)", "Pembayaran diterima (Rp)", balanceLabel(filters), "Nilai stok sebelum penjualan & retur (Rp)", "Nilai stok dikirim (harga beli, Rp)", "Laba penjualan (Rp)", "Pembayaran dikurangi HPP (Rp)"],
+    ["Apotek", exportHeading("omzet", filters, true), "Pembayaran diterima (Rp)", balanceLabel(filters), "Nilai stok sebelum penjualan & retur (Rp)", "Nilai stok dikirim (harga beli, Rp)", "Laba penjualan (Rp)", "Pembayaran dikurangi HPP (Rp)"],
     ...moneyRows.map((row) => [row.pharmacy, row.omzet, row.paid, row.balance, row.modal, row.modal_delivered, row.profit, row.cash_earned]),
   ];
   downloadFile(`period-report-${filters.month || today()}.csv`, serializeCsv(lines), "text/csv;charset=utf-8");
@@ -1780,9 +2149,14 @@ function friendlySupabaseError(error) {
   if (/invalid login credentials/i.test(text)) return messages.invalid_credentials;
   if (/email not confirmed/i.test(text)) return messages.email_not_confirmed;
   if (/failed to fetch|networkerror|network request failed/i.test(text)) return "Koneksi gagal. Periksa jaringan lalu coba lagi.";
+  if (/batch number or expiry date is invalid/i.test(text)) return "Nomor batch terlalu panjang atau tanggal kedaluwarsa tidak valid.";
+  if (/separate delivery for different batches/i.test(text)) return "Satu produk dengan batch berbeda perlu dicatat pada pengiriman terpisah.";
+  if (/confirm costs, expenses and stock/i.test(text)) return "Konfirmasikan pemeriksaan harga beli, pengeluaran, dan stok dahulu.";
+  if (/review a completed calendar month/i.test(text)) return "Review hanya dapat dilakukan untuk bulan yang sudah selesai.";
+  if (/nonnegative whole-number count/i.test(text)) return "Isi tanggal hitung yang sudah terjadi dan jumlah fisik berupa bilangan bulat nol atau lebih.";
   if (/does not belong to this business/i.test(text)) return "Produk atau apotek tidak termasuk dalam usaha ini.";
   if (/stock would become negative on the transaction date/i.test(text)) return "Transaksi membuat stok negatif pada tanggal tersebut. Periksa tanggal dan jumlah.";
-  if (/owner access required|do not have access to this business|authentication required/i.test(text)) return "Anda tidak memiliki izin untuk tindakan ini.";
+  if (/owner access required|do not have access to this business|not permitted for this business|authentication required/i.test(text)) return "Anda tidak memiliki izin untuk tindakan ini.";
   if (/request identifier.*different payload/i.test(text)) return "Permintaan ini sudah digunakan untuk data yang berbeda. Muat ulang lalu coba lagi.";
   const returnLimit = text.match(/^Only ([\d.-]+) item\(s\) are available to return\./);
   if (returnLimit) return `Hanya ${returnLimit[1]} unit yang tersedia untuk diretur.`;
@@ -1813,3 +2187,6 @@ function missingAuditSchema(error) {
 }
 
 createRoot(document.getElementById("root")).render(<App />);
+if (import.meta.env?.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => { navigator.serviceWorker.register("/sw.js").catch(() => { /* Online entry and form drafts remain available if app-shell caching is blocked. */ }); });
+}

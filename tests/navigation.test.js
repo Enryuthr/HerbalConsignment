@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createAppNavigation, returnToStart } from "../src/navigation.js";
 
 const source = readFileSync(new URL("../src/main.jsx", import.meta.url), "utf8");
 const styles = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
@@ -11,7 +12,63 @@ assert.deepEqual(groupedTabs, ownerTabs);
 assert.deepEqual([...groupSource.matchAll(/label: "([^"]+)"/g)].map((match) => match[1]), ["Ringkasan", "Data utama", "Transaksi", "Finance", "Administrasi"]);
 assert.match(source, /group\.tabs\.filter\(\(tab\) => tabs\.includes\(tab\)\)/);
 assert.match(source, /title="Semua halaman" open={menuOpen}/);
-assert.match(source, /\["Sales", "Deliveries", "Payments", "Inventory"\]\.filter\(\(tab\) => tabs\.includes\(tab\)\)/);
+assert.deepEqual(JSON.parse(source.match(/const primaryTabs = (\[[^\n]+\]);/)[1]), ["Start", "Deliveries", "Sales", "Payments"], "Delivery, sales and payments are the primary daily tasks");
+assert.match(source, /primaryTabs\.filter\(\(tab\) => tabs\.includes\(tab\)\)/);
+assert.match(source, /className="more-navigation"/);
 assert.match(styles, /\.sidebar nav \{[\s\S]*?overflow-y: auto;/);
 
-console.log("navigation regression tests passed");
+function browserAt(url) {
+  const entries = [{ url: new URL(url), state: null }];
+  let index = 0;
+  const browser = {
+    get location() { return entries[index].url; },
+    history: {
+      get state() { return entries[index].state; },
+      get length() { return entries.length; },
+      replaceState(state, title, next) { entries[index] = { state, url: new URL(next, entries[index].url) }; },
+      pushState(state, title, next) { entries.splice(index + 1); entries.push({ state, url: new URL(next, entries[index].url) }); index++; },
+      back() { if (index > 0) index--; },
+      forward() { if (index < entries.length - 1) index++; },
+    },
+  };
+  return browser;
+}
+const browser = browserAt("https://example.test/?check=1#page=Start");
+const navigation = createAppNavigation(browser);
+for (const page of ["Sales", "Dashboard", "Payments", "Inventory"]) navigation.go(new URLSearchParams({ page }));
+assert.equal(browser.history.length, 2, "Changing tabs must not create a trail of old pages before Mulai");
+assert.equal(navigation.read().get("page"), "Inventory");
+browser.history.back();
+assert.equal(navigation.read().get("page"), "Start");
+browser.history.forward();
+assert.equal(navigation.read().get("page"), "Inventory");
+navigation.go(new URLSearchParams({ page: "Start" }));
+assert.equal(navigation.read().get("page"), "Start");
+for (let i = 0; i < 20; i++) { navigation.go(new URLSearchParams({ page: "Payments" })); navigation.go(new URLSearchParams({ page: "Start" })); }
+assert.equal(browser.history.length, 2, "Repeated closing must not grow the history stack");
+assert.equal(browser.location.search, "?check=1");
+
+const deepLink = browserAt("https://example.test/#page=Payments");
+const direct = createAppNavigation(deepLink);
+assert.equal(direct.read().get("page"), "Payments");
+createAppNavigation(deepLink);
+assert.equal(deepLink.history.length, 2, "Reloading a deep link must not add more history anchors");
+deepLink.history.back();
+assert.equal(direct.read().get("page"), "Start");
+direct.go(new URLSearchParams({ page: "Start", pharmacy: "a" }));
+assert.equal(direct.read().get("pharmacy"), "a");
+deepLink.history.back();
+assert.equal(direct.read().get("pharmacy"), null, "Back from pharmacy details must return to plain Mulai");
+direct.openDialog();
+direct.openDialog();
+assert.equal(deepLink.history.length, 2, "A menu opened on Mulai needs one Back entry without growing the stack");
+deepLink.history.back();
+assert.equal(direct.read().get("page"), "Start");
+assert.equal(deepLink.location.hash, "#page=Start");
+
+const previousWindow = globalThis.window;
+let event;
+try { globalThis.window = { dispatchEvent: (value) => { event = value; } }; returnToStart(); }
+finally { if (previousWindow === undefined) delete globalThis.window; else globalThis.window = previousWindow; }
+assert.equal(event.type, "herbal-go-home");
+console.log("Navigation groups, Mulai back history, deep links and shared return action passed");

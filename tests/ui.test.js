@@ -56,4 +56,30 @@ assert.equal(values[0], "", "Clear stale error on retry");
 await render(async () => { throw new Error("Unexpected failure"); }).props.onSubmit(event);
 assert.equal(values[0], "Unexpected failure");
 assert.equal(render().props["aria-busy"], false);
+
+let homeCalls = 0, closeCalls = 0, busyDialog = false;
+const dialogStart = source.indexOf("function Dialog(");
+const dialogSource = source.slice(dialogStart, source.indexOf("\nfunction ", dialogStart + 1));
+const actionsStart = source.indexOf("function Actions(");
+const actionsSource = source.slice(actionsStart, source.indexOf("\nfunction ", actionsStart + 1));
+const navigationUi = runInNewContext(transformSync(`const PageVisibility = {}; ${dialogSource}\n${actionsSource}\n({ Dialog, Actions });`, { loader: "jsx" }).code, {
+  React: { createElement: (tag, props, ...children) => ({ tag, props: props || {}, children }), useContext: () => true },
+  useRef: () => ({ current: { querySelector: () => busyDialog } }), useEffect() {},
+  createPortal: (node) => node, document: { body: {} }, X: "close-icon", Save: "save-icon",
+  returnToStart: () => { homeCalls++; },
+});
+const actions = navigationUi.Actions({ back: () => { closeCalls++; } });
+actions.children.at(-1).props.onClick();
+assert.equal(closeCalls, 1);
+assert.equal(homeCalls, 1, "The form Back button must request Mulai");
+const dialog = navigationUi.Dialog({ title: "Tambah penjualan", open: true, onClose: () => { closeCalls++; } });
+const closeButton = dialog.children[0].children.at(-1);
+busyDialog = true;
+closeButton.props.onClick();
+assert.equal(homeCalls, 1, "Saving must still guard against closing the form");
+busyDialog = false;
+closeButton.props.onClick();
+assert.equal(homeCalls, 2, "The X button must request Mulai");
+dialog.props.onCancel({ preventDefault() {} });
+assert.equal(homeCalls, 3, "Escape must use the same return behavior");
 console.log("UI save feedback and duplicate submission checks passed");

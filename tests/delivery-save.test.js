@@ -34,4 +34,5 @@ assert.deepEqual(moneyPayload("supplier_payment", {
   notes: "Transfer",
 });
 
-console.log("database payload tests passed");
+assert.deepEqual(documentPayload({ date: "2026-11-01", pharmacy_id: "a", items: [{ product_id: "p", quantity_sent: 2, lot_number: "BATCH-01", expires_on: "2027-01-01" }] }, "b", "quantity_sent").items[0], { product_id: "p", quantity: 2, lot_number: "BATCH-01", expires_on: "2027-01-01" });
+console.log("database payload and batch metadata tests passed");

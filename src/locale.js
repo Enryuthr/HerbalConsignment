@@ -1,5 +1,7 @@
 // Translate stored codes only when displaying them; never change saved values.
 const displayLabels = {
+  Start: "Mulai", Collections: "Tagihan & tindak lanjut", Controls: "Kontrol usaha",
+  stock_count: "hitung fisik", monthly_review: "review bulanan", followup: "tindak lanjut",
   Dashboard: "Ringkasan", Products: "Produk", Pharmacies: "Apotek", Inventory: "Persediaan",
   Movements: "Mutasi stok", Deliveries: "Pengiriman", Sales: "Penjualan", Returns: "Retur",
   Payments: "Pembayaran pelanggan", SupplierPayments: "Pembayaran pemasok", Expenses: "Pengeluaran", Finance: "Keuangan", Reports: "Laporan",

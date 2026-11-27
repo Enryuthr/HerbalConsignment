@@ -1,0 +1,1083 @@
+{
+  "date": "2026-11-27",
+  "source": "Controlled Chromium sample data unless marked live-public.",
+  "viewportWidths": [
+    320,
+    375,
+    768,
+    1440
+  ],
+  "liveReadOnly": {
+    "route": "Deliveries",
+    "rowsForSelectedMonth": 19,
+    "byTransactionDateAscending": false,
+    "byTransactionDateDescending": false,
+    "release": "2026-11-04.1"
+  },
+  "ownerRoutes": [
+    {
+      "page": "Start",
+      "heading": "Mulai",
+      "id": "ev_d418d14cc02e82621facac23089719c1c514a2100504977df1980b38a14b107d",
+      "pass": true,
+      "pageErrors": 0
+    },
+    {
+      "page": "Dashboard",
+      "heading": "Ringkasan",
+      "id": "ev_554cdc7b9185aa4f17d8a70310c83e3b74be03f7e2f9353e0d6fb31611d6ed35",
+      "pass": true,
+      "pageErrors": 0
+    },
+    {
+      "page": "Products",
+      "heading": "Produk",
+      "id": "ev_8007a3b47d44d05f2ec60e4d6afc271a639f5d5992407424c545f9c91159435d",
+      "pass": true,
+      "pageErrors": 0
+    },
+    {
+      "page": "Pharmacies",
+      "heading": "Apotek",
+      "id": "ev_f939b0f5c4b17a8bfefba2bb39cd5047f66a3e1bf1c6cf2c72885fe5f5a8d93f",
+      "pass": true,
+      "pageErrors": 0
+    },
+    {
+      "page": "Inventory",
+      "heading": "Stok",
+      "id": "ev_46ac4e5d849fa3edacbbf4393444e822006a2770d7e7a0d523324a8c1c623bd3",
+      "pass": true,
+      "pageErrors": 0
+    },
+    {
+      "page": "Movements",
+      "heading": "Mutasi stok",
+      "id": "ev_c518b3173c7c9920ce10c1699f9527436ea4f63d07e3d37a25d69391e1176b47",
+      "pass": true,
+      "pageErrors": 0
+    },
+    {
+      "page": "Deliveries",
+      "heading": "Pengiriman",
+      "id": "ev_0f58a0ed4bbb4b40e4ed15593fb45bebb5e7c4e6276f3693184564b5422ba366",
+      "pass": true,
+      "pageErrors": 0
+    },
+    {
+      "page": "Sales",
+      "heading": "Penjualan",
+      "id": "ev_2ee2f80eb8315b66a88ca4a5304aa3671020ec612b2d034415b956ce233e66fe",
+      "pass": true,
+      "pageErrors": 0
+    },
+    {
+      "page": "Returns",
+      "heading": "Retur",
+      "id": "ev_e7357052be4cebfde25a74e1a8f434d145434b719262932812a02853f7b9d812",
+      "pass": true,
+      "pageErrors": 0
+    },
+    {
+      "page": "Payments",
+      "heading": "Pembayaran",
+      "id": "ev_d8111a11a0162326c344bcf28dc0765097ca3691968317824b9001d5dc3d3020",
+      "pass": true,
+      "pageErrors": 0
+    },
+    {
+      "page": "Collections",
+      "heading": "Tagihan & tindak lanjut",
+      "id": "ev_fa1073e4f8166a0ccd9c94bb59369bd78874f171dc7287ad20e0663f79e45323",
+      "pass": true,
+      "pageErrors": 0
+    },
+    {
+      "page": "SupplierPayments",
+      "heading": "Pembayaran pemasok",
+      "id": "ev_d212e39f63b06d5c1ed36bba803800d34f9832fc117d3eafbfb51943f65d3e38",
+      "pass": true,
+      "pageErrors": 0
+    },
+    {
+      "page": "Expenses",
+      "heading": "Pengeluaran",
+      "id": "ev_73efa6d7704559f336666141191b19e638e9b9e8441c4fdab07028581a7a891c",
+      "pass": true,
+      "pageErrors": 0
+    },
+    {
+      "page": "Finance",
+      "heading": "Keuangan",
+      "id": "ev_1e0e5c8b0ac411ba3431057953277e70b5c419db99ab821a538c2a7c10616201",
+      "pass": true,
+      "pageErrors": 0
+    },
+    {
+      "page": "Reports",
+      "heading": "Laporan",
+      "id": "ev_7d76fdd4ce8719dc894f17c90ca6f370ad777846cd9bd9f8dacfd1635a4768f0",
+      "pass": true,
+      "pageErrors": 0
+    },
+    {
+      "page": "Controls",
+      "heading": "Kontrol usaha",
+      "id": "ev_dc5dd5ad88bb034975d90a6e3222f8ce2d19815b1813704157d64d78a75f00b5",
+      "pass": true,
+      "pageErrors": 0
+    },
+    {
+      "page": "Team",
+      "heading": "Tim",
+      "id": "ev_cd524409503096a0aef4577f33bc8b0c4bf8dfdc3dbedfdbef53a566d3f3075d",
+      "pass": true,
+      "pageErrors": 0
+    },
+    {
+      "page": "Audit",
+      "heading": "Riwayat aktivitas",
+      "id": "ev_a15bde939f4f134ad2e659652f0b9cb88f9d092d7faf5a4a33d548d71eff1aa7",
+      "pass": true,
+      "pageErrors": 0
+    }
+  ],
+  "cases": {
+    "nav-320": {
+      "id": "ev_b0f04b766a774eab7337b848242448aa5989b948cb4a6bdf732d210bf7050eba",
+      "browser": "158.0.8127.88",
+      "screenshot": "01-mulai-320.png",
+      "steps": [
+        {
+          "id": "scenario_start",
+          "status": "completed"
+        },
+        {
+          "id": "initial",
+          "status": "completed"
+        },
+        {
+          "id": "find-pharmacy",
+          "status": "completed"
+        },
+        {
+          "id": "select-pharmacy",
+          "status": "completed"
+        }
+      ],
+      "pageErrors": 0
+    },
+    "delivery-notes": {
+      "id": "ev_f7472b5fbd0c7bf2b07615b8340ab1405c24f02635d0932431340f2e7d2e226e",
+      "browser": "158.0.8127.88",
+      "screenshot": "02-delivery-notes-375.png",
+      "steps": [
+        {
+          "id": "scenario_start",
+          "status": "completed"
+        },
+        {
+          "id": "ready",
+          "status": "completed"
+        },
+        {
+          "id": "find",
+          "status": "completed"
+        },
+        {
+          "id": "apotek",
+          "status": "completed"
+        },
+        {
+          "id": "open",
+          "status": "completed"
+        },
+        {
+          "id": "repeat",
+          "status": "completed"
+        },
+        {
+          "id": "notes",
+          "status": "completed"
+        },
+        {
+          "id": "enter-note",
+          "status": "completed"
+        }
+      ],
+      "pageErrors": 0
+    },
+    "sale-backdated": {
+      "id": "ev_5635be8a9a6c8deccb52c016450026c4b32a0b748de6682750d5f5c28f496379",
+      "browser": "158.0.8127.88",
+      "screenshot": "03-sale-backdated-375.png",
+      "steps": [
+        {
+          "id": "scenario_start",
+          "status": "completed"
+        },
+        {
+          "id": "ready",
+          "status": "completed"
+        },
+        {
+          "id": "find-apotek",
+          "status": "completed"
+        },
+        {
+          "id": "choose-apotek",
+          "status": "completed"
+        },
+        {
+          "id": "open-form",
+          "status": "completed"
+        },
+        {
+          "id": "form",
+          "status": "completed"
+        },
+        {
+          "id": "find-product",
+          "status": "completed"
+        },
+        {
+          "id": "choose-product",
+          "status": "completed"
+        },
+        {
+          "id": "expand-notes",
+          "status": "completed"
+        },
+        {
+          "id": "backdate",
+          "status": "completed"
+        },
+        {
+          "id": "notes",
+          "status": "completed"
+        }
+      ],
+      "pageErrors": 0
+    },
+    "payment-notes": {
+      "id": "ev_48a0c54f27c2fd8492cd206368b11f725adb56cf71313c5b33a040aaab830f04",
+      "browser": "158.0.8127.88",
+      "screenshot": "04-payment-notes-375.png",
+      "steps": [
+        {
+          "id": "scenario_start",
+          "status": "completed"
+        },
+        {
+          "id": "ready",
+          "status": "completed"
+        },
+        {
+          "id": "find",
+          "status": "completed"
+        },
+        {
+          "id": "apotek",
+          "status": "completed"
+        },
+        {
+          "id": "open",
+          "status": "completed"
+        },
+        {
+          "id": "amount",
+          "status": "completed"
+        },
+        {
+          "id": "notes",
+          "status": "completed"
+        },
+        {
+          "id": "enter-note",
+          "status": "completed"
+        }
+      ],
+      "pageErrors": 0
+    },
+    "reload-draft": {
+      "id": "ev_6a734a7461b448d02024833ee130c9c0fce187328f9a1df6c5861d9e299f6e65",
+      "browser": "158.0.8127.88",
+      "screenshot": "05-payment-draft-after-refresh.png",
+      "steps": [
+        {
+          "id": "scenario_start",
+          "status": "completed"
+        },
+        {
+          "id": "loaded",
+          "status": "completed"
+        },
+        {
+          "id": "start-find",
+          "status": "completed"
+        },
+        {
+          "id": "start-choose",
+          "status": "completed"
+        },
+        {
+          "id": "payment",
+          "status": "completed"
+        },
+        {
+          "id": "amount",
+          "status": "completed"
+        },
+        {
+          "id": "details",
+          "status": "completed"
+        },
+        {
+          "id": "notes",
+          "status": "completed"
+        },
+        {
+          "id": "reload",
+          "status": "completed"
+        },
+        {
+          "id": "history-after-reload",
+          "status": "completed"
+        },
+        {
+          "id": "reopen",
+          "status": "completed"
+        },
+        {
+          "id": "restored",
+          "status": "completed"
+        }
+      ],
+      "pageErrors": 0
+    },
+    "repair-reload": {
+      "id": "ev_238db228a9fcea537c7ca366dbe16bbf48bd9c1d349e16d3ed53152c1a60be45",
+      "browser": "158.0.8127.88",
+      "screenshot": "06-queued-sale-after-refresh.png",
+      "steps": [
+        {
+          "id": "scenario_start",
+          "status": "completed"
+        },
+        {
+          "id": "initial",
+          "status": "completed"
+        },
+        {
+          "id": "find-pharmacy",
+          "status": "completed"
+        },
+        {
+          "id": "select-pharmacy",
+          "status": "completed"
+        },
+        {
+          "id": "offline",
+          "status": "completed"
+        },
+        {
+          "id": "sale",
+          "status": "completed"
+        },
+        {
+          "id": "old-find",
+          "status": "completed"
+        },
+        {
+          "id": "old-choose",
+          "status": "completed"
+        },
+        {
+          "id": "old-qty",
+          "status": "completed"
+        },
+        {
+          "id": "old-details",
+          "status": "completed"
+        },
+        {
+          "id": "old-note",
+          "status": "completed"
+        },
+        {
+          "id": "queue",
+          "status": "completed"
+        },
+        {
+          "id": "queued",
+          "status": "completed"
+        },
+        {
+          "id": "go-start",
+          "status": "completed"
+        },
+        {
+          "id": "start-again",
+          "status": "completed"
+        },
+        {
+          "id": "new-sale",
+          "status": "completed"
+        },
+        {
+          "id": "new-find",
+          "status": "completed"
+        },
+        {
+          "id": "new-choose",
+          "status": "completed"
+        },
+        {
+          "id": "new-qty",
+          "status": "completed"
+        },
+        {
+          "id": "new-note",
+          "status": "completed"
+        },
+        {
+          "id": "close-new",
+          "status": "completed"
+        },
+        {
+          "id": "home",
+          "status": "completed"
+        },
+        {
+          "id": "online",
+          "status": "completed"
+        },
+        {
+          "id": "failed",
+          "status": "completed"
+        },
+        {
+          "id": "repair",
+          "status": "completed"
+        },
+        {
+          "id": "after-repair",
+          "status": "completed"
+        },
+        {
+          "id": "reload",
+          "status": "completed"
+        },
+        {
+          "id": "modal-gone",
+          "status": "completed"
+        },
+        {
+          "id": "reopen",
+          "status": "completed"
+        },
+        {
+          "id": "after-reload",
+          "status": "completed"
+        }
+      ],
+      "pageErrors": 0
+    },
+    "dashboard-credit-final": {
+      "id": "ev_44fdbad489f7be323cdec2231bd7fc5d49aaa68fd2b5e8031235e7da07bff23e",
+      "browser": "158.0.8127.88",
+      "screenshot": "07-dashboard-debt-and-credit.png",
+      "steps": [
+        {
+          "id": "scenario_start",
+          "status": "completed"
+        },
+        {
+          "id": "loaded",
+          "status": "completed"
+        },
+        {
+          "id": "credit-details",
+          "status": "completed"
+        }
+      ],
+      "pageErrors": 0
+    },
+    "finance-credit": {
+      "id": "ev_e897cef2874e882daca3578684da5f420924231fa97c8fb5af882347c02cb61c",
+      "browser": "158.0.8127.88",
+      "screenshot": "08-finance-net-balance.png",
+      "steps": [
+        {
+          "id": "scenario_start",
+          "status": "completed"
+        },
+        {
+          "id": "loaded",
+          "status": "completed"
+        },
+        {
+          "id": "ready",
+          "status": "completed"
+        }
+      ],
+      "pageErrors": 0
+    },
+    "hidden-dates": {
+      "id": "ev_5fa6dab5d84687122e0a3a4d47eff88a576d7def336062d3d1d4f37ae4250469",
+      "browser": "158.0.8127.88",
+      "screenshot": "09-finance-inherited-dates.png",
+      "steps": [
+        {
+          "id": "scenario_start",
+          "status": "completed"
+        },
+        {
+          "id": "loaded",
+          "status": "completed"
+        },
+        {
+          "id": "from-date",
+          "status": "completed"
+        },
+        {
+          "id": "to-date",
+          "status": "completed"
+        },
+        {
+          "id": "finance",
+          "status": "completed"
+        },
+        {
+          "id": "ledger",
+          "status": "completed"
+        }
+      ],
+      "pageErrors": 0
+    },
+    "draft-first-payment": {
+      "id": "ev_6996398d0d40382283794a595927f6a35a7ac3cf61ad5a6abf5924c95fd5a92c",
+      "browser": "158.0.8127.88",
+      "screenshot": "10-payment-after-pharmacy-choice.png",
+      "steps": [
+        {
+          "id": "scenario_start",
+          "status": "completed"
+        },
+        {
+          "id": "loaded",
+          "status": "completed"
+        },
+        {
+          "id": "add",
+          "status": "completed"
+        },
+        {
+          "id": "amount-first",
+          "status": "completed"
+        },
+        {
+          "id": "pharmacy-search",
+          "status": "completed"
+        },
+        {
+          "id": "choose-pharmacy",
+          "status": "completed"
+        }
+      ],
+      "pageErrors": 0
+    },
+    "dashboard-375": {
+      "id": "ev_4b73e5205407ac35c9a04d5e31d0506bf1624903a1d33187581ff4dae9a7f74c",
+      "browser": "158.0.8127.88",
+      "screenshot": "11-dashboard-month-375.png",
+      "steps": [
+        {
+          "id": "scenario_start",
+          "status": "completed"
+        },
+        {
+          "id": "loaded",
+          "status": "completed"
+        }
+      ],
+      "pageErrors": 0
+    },
+    "delivery-happy": {
+      "id": "ev_5f27095694cd8b6ef2ba5297f9ad77b7827dc359118032934124460e44bd81a7",
+      "browser": "158.0.8127.88",
+      "screenshot": "12-delivery-receipt.png",
+      "steps": [
+        {
+          "id": "scenario_start",
+          "status": "completed"
+        },
+        {
+          "id": "ready",
+          "status": "completed"
+        },
+        {
+          "id": "find-apotek",
+          "status": "completed"
+        },
+        {
+          "id": "choose-apotek",
+          "status": "completed"
+        },
+        {
+          "id": "open-form",
+          "status": "completed"
+        },
+        {
+          "id": "form",
+          "status": "completed"
+        },
+        {
+          "id": "repeat-last",
+          "status": "completed"
+        },
+        {
+          "id": "second-product",
+          "status": "completed"
+        },
+        {
+          "id": "expand-notes",
+          "status": "completed"
+        },
+        {
+          "id": "notes",
+          "status": "completed"
+        },
+        {
+          "id": "save",
+          "status": "completed"
+        },
+        {
+          "id": "confirmed",
+          "status": "completed"
+        },
+        {
+          "id": "see-receipt",
+          "status": "completed"
+        }
+      ],
+      "pageErrors": 0
+    },
+    "draft-first-delivery": {
+      "id": "ev_3aa98977f50d95c37cedd5df528ccc060cf0739648120a1759e23fe9351fd3b2",
+      "browser": "158.0.8127.88",
+      "screenshot": null,
+      "steps": [
+        {
+          "id": "scenario_start",
+          "status": "completed"
+        },
+        {
+          "id": "loaded",
+          "status": "completed"
+        },
+        {
+          "id": "add",
+          "status": "completed"
+        },
+        {
+          "id": "product-find",
+          "status": "completed"
+        },
+        {
+          "id": "product-choose",
+          "status": "completed"
+        },
+        {
+          "id": "qty-before",
+          "status": "completed"
+        },
+        {
+          "id": "apotek-find",
+          "status": "completed"
+        },
+        {
+          "id": "apotek-choose",
+          "status": "completed"
+        }
+      ],
+      "pageErrors": 0
+    },
+    "draft-first-sale": {
+      "id": "ev_f19e0c4e5d2c4820ef27dd6e1f87b07c335f9be7520d709130d72cd7d7b7e696",
+      "browser": "158.0.8127.88",
+      "screenshot": null,
+      "steps": [
+        {
+          "id": "scenario_start",
+          "status": "completed"
+        },
+        {
+          "id": "loaded",
+          "status": "completed"
+        },
+        {
+          "id": "add",
+          "status": "completed"
+        },
+        {
+          "id": "product-find",
+          "status": "completed"
+        },
+        {
+          "id": "product-choose",
+          "status": "completed"
+        },
+        {
+          "id": "qty-before",
+          "status": "completed"
+        },
+        {
+          "id": "apotek-find",
+          "status": "completed"
+        },
+        {
+          "id": "apotek-choose",
+          "status": "completed"
+        }
+      ],
+      "pageErrors": 0
+    },
+    "keyboard-sale-happy": {
+      "id": "ev_9d96306124ec03c88280316f3dca14cd43f722327701398539e8450055b9d72d",
+      "browser": "158.0.8127.88",
+      "screenshot": null,
+      "steps": [
+        {
+          "id": "scenario_start",
+          "status": "completed"
+        },
+        {
+          "id": "initial",
+          "status": "completed"
+        },
+        {
+          "id": "find",
+          "status": "completed"
+        },
+        {
+          "id": "arrow-select",
+          "status": "completed"
+        },
+        {
+          "id": "enter-select",
+          "status": "completed"
+        },
+        {
+          "id": "sale",
+          "status": "completed"
+        },
+        {
+          "id": "test-find",
+          "status": "completed"
+        },
+        {
+          "id": "test-choose",
+          "status": "completed"
+        },
+        {
+          "id": "show-notes",
+          "status": "completed"
+        },
+        {
+          "id": "note",
+          "status": "completed"
+        },
+        {
+          "id": "browser-back",
+          "status": "completed"
+        },
+        {
+          "id": "home",
+          "status": "completed"
+        },
+        {
+          "id": "open-again",
+          "status": "completed"
+        },
+        {
+          "id": "retained",
+          "status": "completed"
+        },
+        {
+          "id": "save",
+          "status": "completed"
+        },
+        {
+          "id": "confirmed",
+          "status": "completed"
+        }
+      ],
+      "pageErrors": 0
+    },
+    "offline-payment": {
+      "id": "ev_ca2ebc3425f39359a7f90ad568cc12c7d623adbcbfe5686316295a6970818b4e",
+      "browser": "158.0.8127.88",
+      "screenshot": null,
+      "steps": [
+        {
+          "id": "scenario_start",
+          "status": "completed"
+        },
+        {
+          "id": "ready",
+          "status": "completed"
+        },
+        {
+          "id": "find",
+          "status": "completed"
+        },
+        {
+          "id": "apotek",
+          "status": "completed"
+        },
+        {
+          "id": "go-offline",
+          "status": "completed"
+        },
+        {
+          "id": "open",
+          "status": "completed"
+        },
+        {
+          "id": "amount",
+          "status": "completed"
+        },
+        {
+          "id": "save",
+          "status": "completed"
+        },
+        {
+          "id": "queued",
+          "status": "completed"
+        },
+        {
+          "id": "actual-reload",
+          "status": "completed"
+        },
+        {
+          "id": "queued-after-reload",
+          "status": "completed"
+        },
+        {
+          "id": "reconnect",
+          "status": "completed"
+        },
+        {
+          "id": "confirmed",
+          "status": "completed"
+        }
+      ],
+      "pageErrors": 0
+    },
+    "payment-credit": {
+      "id": "ev_9d24dcb20e105cc69a6440c0a2af278acc0e0033a9d50ddbd77f9a3d86533ed9",
+      "browser": "158.0.8127.88",
+      "screenshot": null,
+      "steps": [
+        {
+          "id": "scenario_start",
+          "status": "completed"
+        },
+        {
+          "id": "ready",
+          "status": "completed"
+        },
+        {
+          "id": "find-apotek",
+          "status": "completed"
+        },
+        {
+          "id": "choose-apotek",
+          "status": "completed"
+        },
+        {
+          "id": "open-form",
+          "status": "completed"
+        },
+        {
+          "id": "form",
+          "status": "completed"
+        },
+        {
+          "id": "high-amount",
+          "status": "completed"
+        },
+        {
+          "id": "credit-preview",
+          "status": "completed"
+        },
+        {
+          "id": "save",
+          "status": "completed"
+        },
+        {
+          "id": "confirmed",
+          "status": "completed"
+        },
+        {
+          "id": "see-receipt",
+          "status": "completed"
+        }
+      ],
+      "pageErrors": 0
+    },
+    "role-staff": {
+      "id": "ev_3d8990bc52adc6be6d627e3111cb06f5ba8a8db2e68e655010e783a86621f156",
+      "browser": "158.0.8127.88",
+      "screenshot": null,
+      "steps": [
+        {
+          "id": "scenario_start",
+          "status": "completed"
+        },
+        {
+          "id": "staff-landing",
+          "status": "completed"
+        }
+      ],
+      "pageErrors": 0
+    },
+    "chart-keyboard": {
+      "id": "ev_f76238371e325e348d38433ff753274484ca185b90ad64441c67135daa6cabd5",
+      "browser": "158.0.8127.88",
+      "screenshot": null,
+      "steps": [
+        {
+          "id": "scenario_start",
+          "status": "completed"
+        },
+        {
+          "id": "chart-folded",
+          "status": "completed"
+        },
+        {
+          "id": "expand",
+          "status": "completed"
+        },
+        {
+          "id": "detail-october",
+          "status": "completed"
+        },
+        {
+          "id": "point-detail",
+          "status": "completed"
+        },
+        {
+          "id": "open-table",
+          "status": "completed"
+        },
+        {
+          "id": "october-row",
+          "status": "completed"
+        }
+      ],
+      "pageErrors": 0
+    },
+    "read-recovery": {
+      "id": "ev_939518e16fbdb00be63e78b346de4442654867fa86fbe36cd8108ef4e952d7ae",
+      "browser": "158.0.8127.88",
+      "screenshot": null,
+      "steps": [
+        {
+          "id": "scenario_start",
+          "status": "completed"
+        },
+        {
+          "id": "load-error",
+          "status": "completed"
+        },
+        {
+          "id": "repair-fixture",
+          "status": "completed"
+        },
+        {
+          "id": "dashboard-restored",
+          "status": "completed"
+        }
+      ],
+      "pageErrors": 0
+    },
+    "app-auth-retry": {
+      "id": "ev_9a608c15e3d88d971099564ad7cce89a0f5cdbf34afe48127974f8b72fcd0f1b",
+      "browser": "158.0.8127.88",
+      "screenshot": null,
+      "steps": [
+        {
+          "id": "scenario_start",
+          "status": "completed"
+        },
+        {
+          "id": "form",
+          "status": "completed"
+        },
+        {
+          "id": "email",
+          "status": "completed"
+        },
+        {
+          "id": "password",
+          "status": "completed"
+        },
+        {
+          "id": "sign-in",
+          "status": "completed"
+        },
+        {
+          "id": "network-error",
+          "status": "completed"
+        },
+        {
+          "id": "retry",
+          "status": "completed"
+        },
+        {
+          "id": "signed-in",
+          "status": "completed"
+        }
+      ],
+      "pageErrors": 0
+    },
+    "reports-labels": {
+      "id": "ev_88b55272f06ec7d73ed88f1bd746f0a34d74a6d2a9dd8cfa35ffbd2cea018185",
+      "browser": "158.0.8127.88",
+      "screenshot": null,
+      "steps": [
+        {
+          "id": "scenario_start",
+          "status": "completed"
+        },
+        {
+          "id": "loaded",
+          "status": "completed"
+        },
+        {
+          "id": "second-table",
+          "status": "completed"
+        }
+      ],
+      "pageErrors": 0
+    },
+    "live-public": {
+      "id": "ev_a7295fc044ff9c7b088263edb71d6500a952cfb9c822da6845da163fd31119dc",
+      "browser": "158.0.8127.88",
+      "screenshot": null,
+      "steps": [
+        {
+          "id": "scenario_start",
+          "status": "completed"
+        },
+        {
+          "id": "login-loaded",
+          "status": "completed"
+        }
+      ],
+      "pageErrors": 0
+    }
+  }
+}

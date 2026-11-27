@@ -26,7 +26,8 @@ export function metricNoteItems(filters = {}, ledger = false) {
     "Laba setelah kerugian & pengeluaran juga dikurangi kerugian stok rusak/kedaluwarsa dan pengeluaran tercatat.",
     "Pembayaran dikurangi HPP & pengeluaran memakai periode pembayaran di atas serta HPP dan pengeluaran periode aktivitas; kerugian stok tidak dikurangkan.",
     "Tagihan atau selisih negatif berarti kelebihan pembayaran pada periode tersebut.",
-    "Nilai stok awal + dikirim memakai harga beli pada transaksi; retur sebelum periode sudah mengurangi nilai stok awal.",
+    "Nilai stok awal + dikirim memakai harga beli pada transaksi.",
+    "Nilai sisa stok (harga beli) diperkirakan dari lot yang masih tersisa. Stok dengan tanggal kedaluwarsa terdekat dipakai lebih dahulu.",
     "Nilai sisa stok (harga jual) memakai harga produk saat ini.",
   ];
 }
@@ -49,7 +50,7 @@ export function exportHeading(key, filters = {}, balance = false) {
     modal: `Nilai stok awal + dikirim (harga beli, Rp; retur sebelumnya sudah dikurangkan; ${activity})`,
     modal_delivered: `Nilai stok dikirim (harga beli, Rp; ${activity})`,
     modal_sold: `Harga pokok penjualan (Rp; ${activity})`,
-    modal_remaining: `Nilai sisa stok (harga beli, Rp; ${stockPeriod})`,
+    modal_remaining: `Perkiraan nilai sisa stok (harga beli, Rp; ${stockPeriod})`,
     stock_loss: `Kerugian stok rusak/kedaluwarsa (Rp; ${activity})`,
     profit: `Laba penjualan (Rp; sebelum kerugian stok dan pengeluaran; ${activity})`,
     paid: `Pembayaran diterima (Rp; ${activity})`,

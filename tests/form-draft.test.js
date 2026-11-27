@@ -5,6 +5,7 @@ import { transformSync } from "esbuild";
 import * as icons from "lucide-react";
 import { displayName } from "../src/locale.js";
 import * as reports from "../src/reports.js";
+import * as dailyWorkflow from "../src/dailyWorkflow.js";
 
 // Remount the real forms after typing, as a browser reload does, keeping tab storage.
 const source = readFileSync(new URL("../src/main.jsx", import.meta.url), "utf8");
@@ -13,13 +14,19 @@ const stored = new Map();
 let scope = "user-a:business-a";
 let states = [], dependencies = [], effects = [], stateIndex = 0, effectIndex = 0;
 let requestId = 0;
+let replaceDeliveryDraft = false;
+const replacementPrompts = [];
 const sessionStorage = {
   getItem: (key) => stored.get(key) ?? null,
   setItem: (key, value) => stored.set(key, value),
   removeItem: (key) => stored.delete(key),
 };
-const ui = runInNewContext(transformSync(`${source.slice(source.indexOf("const THEME_KEY"), source.lastIndexOf("createRoot(document"))}\n({ ${names.join(", ")} });`, { loader: "jsx" }).code, {
-  ...reports, ...icons, Map, Set, displayName, sessionStorage, crypto: { randomUUID: () => `request-${++requestId}` },
+const ui = runInNewContext(transformSync(`${source.slice(source.indexOf("const THEME_KEY"), source.lastIndexOf("createRoot(document"))}\n({ ${names.join(", ")}, Field, Lines });`, { loader: "jsx" }).code, {
+  ...reports, ...icons, ...dailyWorkflow, Map, Set, displayName, sessionStorage, crypto: { randomUUID: () => `request-${++requestId}` },
+  confirm: (message) => { replacementPrompts.push(message); return replaceDeliveryDraft; },
+  useId: () => "test-input",
+  useRef: (value) => ({ current: value }),
+  useMemo: (calculate) => calculate(),
   React: {
     createElement: (tag, props, ...children) => ({ tag, props: props || {}, children: children.flat() }),
     memo: (component) => component,
@@ -55,6 +62,10 @@ function field(tree, label) {
     if (match) return match;
   }
 }
+function button(tree, label) {
+  if (tree?.tag === "button" && (tree.props["aria-label"] === label || tree.children.includes(label))) return tree;
+  for (const child of tree?.children || []) { const match = button(child, label); if (match) return match; }
+}
 
 for (const name of names) {
   stored.clear(); remount();
@@ -69,6 +80,17 @@ for (const name of names) {
   remount();
   assert.equal(field(render(name), label).props.value, "", `${name}: successful save must discard the draft`);
 }
+
+stored.clear(); remount();
+let deliveryClosed = false;
+const deliveryBackProps = { defaultPharmacyId: "a", clear: () => { deliveryClosed = true; } };
+field(render("DeliveryForm", deliveryBackProps), "Catatan").props.set("Draf pengiriman");
+const deliveryActions = render("DeliveryForm", deliveryBackProps).children.flatMap((child) => [child, ...(child?.children || [])]).find((child) => child?.tag?.name === "Actions");
+assert.equal(typeof deliveryActions.props.back, "function", "New deliveries need the same Back action as sales and payments");
+deliveryActions.props.back();
+assert.equal(deliveryClosed, true);
+remount();
+assert.equal(field(render("DeliveryForm", deliveryBackProps), "Catatan").props.value, "Draf pengiriman", "Leaving a delivery must keep its unfinished draft");
 
 stored.clear(); remount();
 field(render("SaleForm"), "Apotek").props.set("a");
@@ -100,6 +122,146 @@ const editing = render("ProductForm", { edit });
 editing.children.at(-1).props.clear();
 remount();
 assert.equal(field(render("ProductForm", { edit }), "Catatan").props.value, "Existing note", "Cancel must discard the edit draft");
+
+stored.clear(); remount();
+field(render("SaleForm"), "Apotek").props.set("a");
+field(render("SaleForm"), "Catatan").props.set("Legacy draft for A");
+remount();
+assert.equal(field(render("SaleForm", { defaultPharmacyId: "a" }), "Catatan").props.value, "Legacy draft for A", "A matching older draft remains recoverable after per-pharmacy drafts are introduced");
+field(render("SaleForm", { defaultPharmacyId: "a" }), "Catatan").props.set("Separate draft A");
+data.pharmacies.push({ id: "b", name: "Apotek B" });
+remount();
+assert.equal(field(render("SaleForm", { defaultPharmacyId: "b" }), "Catatan").props.value, "", "Changing pharmacy must not silently reopen another pharmacy's draft");
+field(render("SaleForm", { defaultPharmacyId: "b" }), "Catatan").props.set("Separate draft B");
+remount();
+assert.equal(field(render("SaleForm", { defaultPharmacyId: "a" }), "Catatan").props.value, "Separate draft A");
+await render("SaleForm", { defaultPharmacyId: "a", onSave: async () => ({ ok: true }) }).props.onSubmit();
+remount();
+assert.equal(field(render("SaleForm", { defaultPharmacyId: "b" }), "Catatan").props.value, "Separate draft B", "Saving one pharmacy must retain the other pharmacy's unfinished entry");
+
+for (const name of ["SaleForm", "PaymentForm", "DeliveryForm"]) {
+  stored.clear(); remount();
+  let pharmacy = "a";
+  const props = () => ({ defaultPharmacyId: pharmacy, onChoosePharmacy: (id) => { pharmacy = id; } });
+  field(render(name, props()), "Catatan").props.set("Draft A");
+  field(render(name, props()), "Apotek").props.set("b");
+  assert.equal(field(render(name, props()), "Apotek").props.value, "b");
+  assert.equal(field(render(name, props()), "Catatan").props.value, "", `${name}: pharmacy picker opens a separate draft`);
+  field(render(name, props()), "Catatan").props.set("Draft B");
+  field(render(name, props()), "Apotek").props.set("a");
+  assert.equal(field(render(name, props()), "Catatan").props.value, "Draft A");
+  field(render(name, props()), "Apotek").props.set("");
+  field(render(name, props()), "Apotek").props.set("a");
+  assert.equal(field(render(name, props()), "Apotek").props.value, "a");
+}
+
+stored.clear(); remount();
+const batch = { id: "batch-1", date: "2026-10-01", pharmacy_id: "a", notes: "", code: "DB001" };
+data.deliveryItems = [{ id: "line-1", batch_id: batch.id, product_id: "p", quantity_sent: 3, purchase_price: 10000, lot_number: "LOT-01", expires_on: "2027-01-01" }];
+assert.equal(field(render("DeliveryForm", { edit: batch }), "Produk").props.rows[0].lot_number, "LOT-01", "Editing must display recorded lot metadata");
+assert.equal(field(render("DeliveryForm", { edit: batch }), "Produk").props.rows[0].expires_on, "2027-01-01");
+field(render("DeliveryForm", { edit: batch }), "Produk").props.set([{ product_id: "p", quantity_sent: 4, purchase_price: 10000 }]);
+remount();
+assert.equal(field(render("DeliveryForm", { edit: batch }), "Produk").props.rows[0].quantity_sent, 4, "Older unfinished edits without optional batch fields remain recoverable");
+
+stored.clear(); remount();
+data.salesReports = [{ id: "s", date: "2026-11-01", pharmacy_id: "a" }];
+data.salesItems = [{ report_id: "s", product_id: "p", quantity_sold: 2, selling_price: 18000, purchase_price: 10000 }];
+data.payments = [{ id: "pay", date: "2026-11-01", pharmacy_id: "a", amount_paid: 6000, notes: "", code: "PAY001" }];
+const paymentProps = { defaultPharmacyId: "a" };
+assert.equal(render("PaymentForm", paymentProps).children.some((child) => child?.props?.className?.startsWith("wide payment-preview")), false, "A blank payment should not announce an unsaved balance change");
+button(render("PaymentForm", paymentProps), "Bayar lunas").props.onClick();
+assert.equal(field(render("PaymentForm", paymentProps), "Pembayaran diterima (Rp)").props.value, "30000");
+field(render("PaymentForm", paymentProps), "Pembayaran diterima (Rp)").props.set("12000");
+assert.equal(field(render("PaymentForm", paymentProps), "Pembayaran diterima (Rp)").props.value, "12000", "The suggested full amount remains editable");
+assert.equal(render("PaymentForm", paymentProps).children.some((child) => child?.props?.className?.startsWith("wide payment-preview")), true, "An entered payment shows the remaining balance before saving");
+remount();
+const editingPayment = { ...paymentProps, edit: data.payments[0] };
+button(render("PaymentForm", editingPayment), "Bayar lunas").props.onClick();
+assert.equal(field(render("PaymentForm", editingPayment), "Pembayaran diterima (Rp)").props.value, "36000", "Replacing a payment restores its original contribution before calculating full payment");
+field(render("PaymentForm", editingPayment), "Apotek").props.set("b");
+assert.equal(button(render("PaymentForm", editingPayment), "Bayar lunas").props.disabled, true, "Moving an edit must not add the old pharmacy's payment to another pharmacy's debt");
+remount();
+assert.equal(button(render("PaymentForm", { ...paymentProps, pendingEntries: [{ name: "save_money_record", args: { p_kind: "payment", p_document: { pharmacy_id: "a" } } }] }), "Bayar lunas").props.disabled, true);
+data.payments[0].amount_paid = 40000;
+remount();
+assert.equal(button(render("PaymentForm", paymentProps), "Bayar lunas").props.disabled, true, "Credit must not generate a full-payment amount");
+
+for (const name of ["DeliveryForm", "SaleForm", "PaymentForm"]) {
+  stored.clear(); remount();
+  const tree = render(name, { defaultPharmacyId: "a" });
+  const extra = tree.children.find((child) => child?.tag === "details");
+  assert.equal(extra.props.open, false, `${name}: optional details start compact`);
+  const disclosure = { open: false };
+  extra.props.onInvalidCapture({ currentTarget: disclosure });
+  assert.equal(disclosure.open, true, `${name}: reveal an invalid required date so it can receive focus`);
+  field(tree, "Tanggal").props.set("");
+  remount();
+  assert.equal(field(render(name, { defaultPharmacyId: "a" }), "Tanggal").props.value, "", `${name}: collapsing details must not replace the user's date`);
+}
+
+let quantity = "1";
+const quantityProps = () => ({ label: "Jumlah", type: "number", value: quantity, set: (value) => { quantity = value; }, min: 1, max: 8, stepper: true });
+remount();
+assert.equal(button(render("Field", quantityProps()), "Kurangi Jumlah").props.disabled, true);
+button(render("Field", quantityProps()), "Tambah Jumlah").props.onClick();
+assert.equal(quantity, "2");
+button(render("Field", quantityProps()), "Kurangi Jumlah").props.onClick();
+assert.equal(quantity, "1");
+quantity = "8";
+assert.equal(button(render("Field", quantityProps()), "Tambah Jumlah").props.disabled, true);
+assert.equal(button(render("Field", { ...quantityProps(), max: 0 }), "Tambah Jumlah").props.disabled, true);
+
+let productRows = [{ product_id: "p", quantity_sold: 3, purchase_price: 10000, selling_price: 18000 }];
+const lineProps = () => ({ label: "Produk", rows: productRows, products: [{ id: "p", name: "Nama produk panjang yang harus terbaca lengkap" }, { id: "other", name: "Produk pengganti" }], qtyKey: "quantity_sold", set: (rows) => { productRows = rows; }, stock: new Map([["p", 8]]), stockLimit: () => 8 });
+let lineTree = render("Lines", lineProps());
+const picker = lineTree.children.find((child) => child?.props?.className === "line").children.find((child) => child?.tag === "details");
+assert.equal(picker.props.open, false, "A chosen product has a readable summary without an extra search input");
+assert.equal(picker.children[0].children[0].children[0].children[0], "Nama produk panjang yang harus terbaca lengkap");
+assert.match(picker.children[0].props["aria-label"], /Sisa stok 8 unit/);
+assert.equal(field(lineTree, "Produk").props.optionDetail({ id: "p" }), "Sisa stok 8 unit");
+assert.equal(field(lineTree, "Produk").props.optionDetail({ id: "other" }), "Sisa stok 0 unit");
+const invalidPicker = { open: false };
+picker.props.onInvalidCapture({ currentTarget: invalidPicker });
+assert.equal(invalidPicker.open, true, "A product error must reveal the chooser");
+field(lineTree, "Produk").props.set("p");
+assert.equal(productRows[0].selling_price, 18000, "Opening or reselecting a product keeps its recorded price");
+field(render("Lines", lineProps()), "Produk").props.set("other");
+assert.equal(productRows[0].quantity_sold, 3, "Changing the product preserves the entered quantity");
+assert.equal(productRows[0].selling_price, undefined, "Changing the product discards the previous product's price snapshot");
+productRows = [{ product_id: "", quantity_sold: 1 }];
+lineTree = render("Lines", lineProps());
+assert.equal(lineTree.children.find((child) => child?.props?.className === "line").children[0].props.open, true, "New product rows immediately show the chooser");
+
+stored.clear(); remount();
+const copyData = { ...data, deliveryBatches: [{ id: "copy-source", pharmacy_id: "a", code: "DB099", date: "2026-10-01", notes: "Historical note" }], deliveryItems: [{ batch_id: "copy-source", product_id: "p", quantity_sent: 6, purchase_price: 123, lot_number: "OLD-LOT", expires_on: "2026-10-02" }] };
+let copiedSaves = 0;
+const copyProps = { data: copyData, defaultPharmacyId: "a", onSave: async () => { copiedSaves++; return { ok: true }; } };
+const formBeforeCopy = render("DeliveryForm", copyProps);
+const requestBeforeCopy = states[0].value.request_id;
+button(formBeforeCopy, "Ulangi pengiriman terakhir").props.onClick();
+let copiedForm = render("DeliveryForm", copyProps);
+assert.deepEqual(JSON.parse(JSON.stringify(field(copiedForm, "Produk").props.rows)), [{ product_id: "p", quantity_sent: 6 }]);
+assert.equal(field(copiedForm, "Tanggal").props.value, reports.today());
+assert.equal(field(copiedForm, "Catatan").props.value, "");
+assert.equal(states[0].value.id, undefined);
+assert.notEqual(states[0].value.request_id, requestBeforeCopy);
+assert.equal(copiedSaves, 0, "Repeating opens an editable draft and never saves automatically");
+assert.equal(replacementPrompts.length, 0, "An empty new form can be filled without an overwrite prompt");
+field(copiedForm, "Catatan").props.set("Keep this draft");
+button(render("DeliveryForm", copyProps), "Ulangi pengiriman terakhir").props.onClick();
+assert.equal(field(render("DeliveryForm", copyProps), "Catatan").props.value, "Keep this draft", "Declining replacement preserves unfinished work");
+replaceDeliveryDraft = true;
+button(render("DeliveryForm", copyProps), "Ulangi pengiriman terakhir").props.onClick();
+assert.equal(field(render("DeliveryForm", copyProps), "Catatan").props.value, "");
+const copiedRequest = states[0].value.request_id;
+remount();
+assert.equal(states[0]?.value?.request_id, undefined);
+copiedForm = render("DeliveryForm", copyProps);
+assert.equal(states[0].value.request_id, copiedRequest, "A repeated draft retains its request ID across reload");
+assert.equal(field(copiedForm, "Produk").props.rows[0].quantity_sent, 6);
+remount();
+assert.equal(button(render("DeliveryForm", { ...copyProps, edit: copyData.deliveryBatches[0] }), "Ulangi pengiriman terakhir"), undefined, "Editing a recorded delivery cannot turn into copying a new one");
 
 for (const key of stored.keys()) stored.set(key, "{broken JSON");
 remount();

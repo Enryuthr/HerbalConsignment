@@ -1,9 +1,27 @@
 import { supabase } from "./supabase.js";
+import { createOutbox } from "./outbox.js";
 
-async function rpc(name, args) {
+let writeScope = "";
+const send = async (name, args) => {
   const { data, error } = await supabase.rpc(name, args);
   if (error) throw error;
   return data;
+};
+export const pendingWrites = createOutbox({
+  storage: () => globalThis.localStorage,
+  send,
+  isOnline: () => globalThis.navigator?.onLine !== false,
+  isActive: (scope) => scope === writeScope,
+  onChange: (scope) => { if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("herbal-pending-change", { detail: scope })); },
+});
+
+export function setWriteContext(userId, businessId) {
+  writeScope = userId && businessId ? `${userId}:${businessId}` : "";
+}
+
+async function rpc(name, args, repair = false) {
+  const allowQueue = !args.p_document?.id && ["save_delivery", "save_sale", "save_inventory_return"].includes(name) || (!args.p_document?.id && name === "save_money_record" && args.p_kind === "payment");
+  return pendingWrites.submit(writeScope, name, args, allowQueue, repair);
 }
 
 export function documentPayload(item, businessId, quantityKey) {
@@ -13,7 +31,7 @@ export function documentPayload(item, businessId, quantityKey) {
     date: item.date,
     pharmacy_id: item.pharmacy_id,
     notes: item.notes || "",
-    items: item.items.map((line) => ({ product_id: line.product_id, quantity: Number(line[quantityKey]) })),
+    items: item.items.map((line) => ({ product_id: line.product_id, quantity: Number(line[quantityKey]), ...(quantityKey === "quantity_sent" && ("lot_number" in line || "expires_on" in line) ? { lot_number: line.lot_number || "", expires_on: line.expires_on || "" } : {}) })),
   };
 }
 
@@ -31,15 +49,15 @@ export function moneyPayload(kind, item, businessId) {
   };
 }
 
-export function saveDelivery(item, businessId) {
-  return rpc("save_delivery", { p_request_id: item.request_id, p_document: documentPayload(item, businessId, "quantity_sent") });
+export function saveDelivery(item, businessId, repair = false) {
+  return rpc("save_delivery", { p_request_id: item.request_id, p_document: documentPayload(item, businessId, "quantity_sent") }, repair);
 }
 
-export function saveSale(item, businessId) {
-  return rpc("save_sale", { p_request_id: item.request_id, p_document: documentPayload(item, businessId, "quantity_sold") });
+export function saveSale(item, businessId, repair = false) {
+  return rpc("save_sale", { p_request_id: item.request_id, p_document: documentPayload(item, businessId, "quantity_sold") }, repair);
 }
 
-export function saveInventoryReturn(item, businessId) {
+export function saveInventoryReturn(item, businessId, repair = false) {
   return rpc("save_inventory_return", {
     p_request_id: item.request_id,
     p_document: {
@@ -51,15 +69,15 @@ export function saveInventoryReturn(item, businessId) {
       reason: item.reason,
       notes: item.notes || "",
     },
-  });
+  }, repair);
 }
 
-export function saveMoneyRecord(kind, item, businessId) {
+export function saveMoneyRecord(kind, item, businessId, repair = false) {
   return rpc("save_money_record", {
     p_request_id: item.request_id,
     p_kind: kind,
     p_document: moneyPayload(kind, item, businessId),
-  });
+  }, repair);
 }
 
 export function saveMasterRecord(kind, item, businessId) {
@@ -76,4 +94,8 @@ export function voidDocument(kind, item) {
 
 export function deleteMasterRecord(kind, item) {
   return rpc("delete_master_record", { p_request_id: crypto.randomUUID(), p_kind: kind, p_document_id: item.id });
+}
+
+export function saveBusinessCheck(kind, item, businessId) {
+  return rpc("save_business_check", { p_request_id: item.request_id, p_kind: kind, p_document: { ...item, business_id: businessId } });
 }
