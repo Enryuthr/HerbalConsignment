@@ -25,6 +25,12 @@ export function today(date = new Date()) {
   return `${value.year}-${value.month}-${value.day}`;
 }
 
+export function monthEnd(month) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month || "")) throw new Error("Pilih bulan yang valid.");
+  const [year, value] = month.split("-").map(Number);
+  return new Date(Date.UTC(year, value, 0)).toISOString().slice(0, 10);
+}
+
 export function paymentResultingBalance(currentBalance, proposedPayment, originalPayment = 0) {
   return Number(currentBalance || 0) + Number(originalPayment || 0) - Number(proposedPayment || 0);
 }
@@ -213,6 +219,41 @@ export function financeCashbookRows(rawData, filters = {}) {
     .sort((a, b) => byDate(a, b) || a.ref.localeCompare(b.ref));
 }
 
+export function stockSpendingLimit(rawData, planningMonth, installment = null) {
+  const history = new Map();
+  for (const row of financeCashbookRows(rawData)) {
+    const month = row.date?.slice(0, 7);
+    if (!month || month >= planningMonth || row.type === "Supplier payment") continue;
+    const activity = history.get(month) || { receipts: 0, expenses: 0 };
+    activity.receipts += row.cash_in;
+    activity.expenses += row.cash_out;
+    history.set(month, activity);
+  }
+
+  const firstMonth = [...history.keys()].sort().find((month) => history.get(month).receipts > 0);
+  if (!firstMonth) return null;
+  const last = new Date(`${planningMonth}-01T00:00:00Z`);
+  last.setUTCMonth(last.getUTCMonth() - 1);
+  const cursor = new Date(`${firstMonth}-01T00:00:00Z`);
+  let totalReceipts = 0;
+  let monthCount = 0;
+  let highestExpenses = 0;
+  while (cursor <= last) {
+    const activity = history.get(cursor.toISOString().slice(0, 7));
+    totalReceipts += activity?.receipts ?? 0;
+    monthCount += 1;
+    highestExpenses = Math.max(highestExpenses, activity?.expenses ?? 0);
+    cursor.setUTCMonth(cursor.getUTCMonth() + 1);
+  }
+  const averageReceipts = totalReceipts / monthCount;
+  const installmentDue = installment && (!installment.endMonth || planningMonth <= installment.endMonth) ? installment.amount : 0;
+  return {
+    firstMonth,
+    lastMonth: last.toISOString().slice(0, 7),
+    limit: Math.max(0, Math.floor(averageReceipts - highestExpenses - installmentDue)),
+  };
+}
+
 export function stockReportRows(rawData, filters = {}, filterPharmacy = true) {
   const data = normalizeData(rawData);
   const rows = filters.month ? monthlyStockReportRows(data, filters.month) : allTimeStockReportRows(data, filters);
@@ -254,6 +295,62 @@ export function remainingStockLots(data, { endDate, before } = {}) {
 }
 
 const stockKey = (row) => `${row.pharmacy_id}|${row.product_id}`;
+
+function stockAgeSummary(data, asOf, pharmacyId) {
+  const minimumMonths = 3;
+  const earlierDate = new Date(`${asOf.slice(0, 7)}-01T00:00:00Z`);
+  earlierDate.setUTCMonth(earlierDate.getUTCMonth() - minimumMonths);
+  const earlierMonth = earlierDate.toISOString().slice(0, 7);
+  const earlierEnd = monthEnd(earlierMonth);
+  const sameDay = `${earlierMonth}-${asOf.slice(-2)}`;
+  // An anniversary falling past the end of the month is reached on its last day.
+  const cutoff = asOf === monthEnd(asOf.slice(0, 7)) || sameDay > earlierEnd ? earlierEnd : sameDay;
+  const positions = new Map();
+  const deliveryMonths = new Set();
+  for (const lot of remainingStockLots(data, { endDate: asOf })) {
+    if (lot.date > cutoff || (pharmacyId && lot.pharmacy_id !== pharmacyId)) continue;
+    const key = stockKey(lot);
+    const position = positions.get(key) || {
+      id: key, pharmacy_id: lot.pharmacy_id, product_id: lot.product_id,
+      pharmacy: pharmacyName(data, lot.pharmacy_id), product: productName(data, lot.product_id),
+      oldestDelivery: lot.date, units: 0, byDeliveryMonth: {},
+    };
+    const month = lot.date.slice(0, 7);
+    const shipment = position.byDeliveryMonth[month] || { oldestDelivery: lot.date, units: 0 };
+    shipment.units += lot.remaining;
+    if (lot.date < shipment.oldestDelivery) shipment.oldestDelivery = lot.date;
+    position.byDeliveryMonth[month] = shipment;
+    deliveryMonths.add(month);
+    position.units += lot.remaining;
+    if (lot.date < position.oldestDelivery) position.oldestDelivery = lot.date;
+    positions.set(key, position);
+  }
+  const rows = [...positions.values()].sort((a, b) => a.oldestDelivery.localeCompare(b.oldestDelivery) || b.units - a.units || a.pharmacy.localeCompare(b.pharmacy) || a.product.localeCompare(b.product));
+  return { asOf, cutoff, minimumMonths, rows, deliveryMonths: [...deliveryMonths].sort(), units: sum(rows, "units") };
+}
+
+export function groupAgedStock(rows, groupBy, deliveryMonth, sort = "highest") {
+  const groups = new Map();
+  for (const row of rows) {
+    const shipment = deliveryMonth ? row.byDeliveryMonth[deliveryMonth] : row;
+    if (!shipment) continue;
+    const id = row[`${groupBy}_id`];
+    const group = groups.get(id) || { id, label: row[groupBy], units: 0, rows: [] };
+    group.units += shipment.units;
+    group.rows.push(deliveryMonth ? { ...row, ...shipment } : row);
+    groups.set(id, group);
+  }
+  const names = new Intl.Collator("id-ID", { numeric: true, sensitivity: "base" });
+  const direction = sort === "lowest" ? 1 : -1;
+  const compare = (a, b, key) => {
+    const countOrder = sort === "name" ? 0 : direction * (a.units - b.units);
+    return countOrder || names.compare(a[key], b[key]);
+  };
+  const detailKey = groupBy === "product" ? "pharmacy" : "product";
+  const result = [...groups.values()];
+  for (const group of result) group.rows.sort((a, b) => compare(a, b, detailKey));
+  return result.sort((a, b) => compare(a, b, "label"));
+}
 
 function stockPurchaseValues(data, period) {
   const values = new Map();
@@ -486,9 +583,32 @@ export function totals(data, filters = {}) {
   };
 }
 
-export function dashboardOverview(rawData, filters = {}) {
+function dashboardMonthlyAverage(data, pharmacyId, currentMonth) {
+  const end = new Date(`${currentMonth}-01T00:00:00Z`);
+  end.setUTCDate(0);
+  const endDate = end.toISOString().slice(0, 10);
+  const lastMonth = endDate.slice(0, 7);
+  const activity = [...deliveries(data), ...sales(data), ...data.inventoryReturns, ...data.payments,
+    ...(!pharmacyId ? [...data.expenses, ...data.supplierPayments] : [])];
+  const firstMonth = activity.map((row) => (!pharmacyId || row.pharmacy_id === pharmacyId) ? row.date : null)
+    .filter((date) => date && date <= endDate).sort()[0]?.slice(0, 7);
+  if (!firstMonth) return null;
+  const [year, month] = firstMonth.split("-").map(Number);
+  const count = (end.getUTCFullYear() - year) * 12 + end.getUTCMonth() + 2 - month;
+  const period = totals(data, { startDate: `${firstMonth}-01`, endDate, pharmacyId });
+  return {
+    firstMonth, lastMonth, count,
+    omzet: period.omzet / count, sold: period.sold / count,
+    profit: period.profit / count, paid: period.paid / count,
+    modal_delivered: period.modal_delivered / count,
+    expenses: pharmacyId ? null : period.expenses / count,
+  };
+}
+
+export function dashboardOverview(rawData, filters = {}, currentDate = today()) {
   const data = normalizeData(rawData);
-  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(filters.month || "") ? filters.month : today().slice(0, 7);
+  const currentMonth = currentDate.slice(0, 7);
+  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(filters.month || "") ? filters.month : currentMonth;
   const pharmacyId = filters.pharmacyId || "";
   const selected = { month, pharmacyId };
   const months = Array.from({ length: 6 }, (_, index) => {
@@ -507,14 +627,18 @@ export function dashboardOverview(rawData, filters = {}) {
   });
   const stockRows = stockReportRows(data, selected);
   const balances = balanceReportRows(data, selected);
-  const summary = months.at(-1);
+  const outstandingPharmacies = dashboardRanking(balances.filter((row) => row.balance > 0), "pharmacy_id", (id) => pharmacyName(data, id), (row) => row.balance, Infinity);
+  const deliveryCount = data.deliveryBatches.filter((row) => dateInSelectedPeriod(row.date, selected) && (!pharmacyId || row.pharmacy_id === pharmacyId)).length;
+  const summary = { ...months.at(-1), deliveryCount };
   return {
-    month, pharmacyId, months, summary,
+    month, pharmacyId, months, summary, outstandingPharmacies,
+    monthlyAverage: dashboardMonthlyAverage(data, pharmacyId, currentMonth),
+    agedStock: stockAgeSummary(data, month < currentMonth ? monthEnd(month) : currentDate, pharmacyId),
     rankings: {
       products: dashboardRanking(stockRows, "product_id", (id) => productName(data, id), (row) => row.sold),
       productProfit: dashboardRanking(stockRows, "product_id", (id) => productName(data, id), (row) => row.profit - row.stock_loss),
       pharmacies: dashboardRanking(stockRows, "pharmacy_id", (id) => pharmacyName(data, id), (row) => row.omzet),
-      outstanding: dashboardRanking(balances.filter((row) => row.balance > 0), "pharmacy_id", (id) => pharmacyName(data, id), (row) => row.balance),
+      outstanding: outstandingPharmacies.slice(0, DASHBOARD_INSIGHT_LIMIT),
       expenses: pharmacyId ? null : dashboardRanking(data.expenses.filter((row) => dateInSelectedPeriod(row.date, selected)), "category", (id) => id || "Lainnya", (row) => row.amount),
     },
     lowStock: stockRows.filter((row) => row.remaining > 0 && row.remaining <= 5).sort((a, b) => a.remaining - b.remaining || a.pharmacy.localeCompare(b.pharmacy) || a.product.localeCompare(b.product)),
@@ -522,13 +646,13 @@ export function dashboardOverview(rawData, filters = {}) {
   };
 }
 
-function dashboardRanking(rows, key, label, value) {
+function dashboardRanking(rows, key, label, value, limit = DASHBOARD_INSIGHT_LIMIT) {
   const grouped = new Map();
   rows.forEach((row) => grouped.set(row[key], (grouped.get(row[key]) || 0) + value(row)));
   return [...grouped].filter(([, amount]) => amount !== 0)
     .map(([id, amount]) => ({ id, label: label(id), value: amount }))
     .sort((a, b) => b.value - a.value || a.label.localeCompare(b.label) || String(a.id).localeCompare(String(b.id)))
-    .slice(0, DASHBOARD_INSIGHT_LIMIT);
+    .slice(0, limit);
 }
 
 export function dashboardInsight(data, filters = {}, type = "topProducts") {

@@ -66,6 +66,32 @@ deepLink.history.back();
 assert.equal(direct.read().get("page"), "Start");
 assert.equal(deepLink.location.hash, "#page=Start");
 
+const pharmacyTab = browserAt("https://example.test/#page=Pharmacies");
+const pharmacyNavigation = createAppNavigation(pharmacyTab);
+pharmacyNavigation.go(new URLSearchParams({ page: "Pharmacies", pharmacy: "a" }));
+pharmacyTab.history.back();
+assert.equal(pharmacyTab.location.hash, "#page=Pharmacies", "Back from details must reveal the pharmacy list");
+pharmacyTab.history.back();
+assert.equal(pharmacyTab.location.hash, "#page=Start", "Back from the list must still lead to Mulai");
+
+const detailLink = browserAt("https://example.test/#page=Dashboard&pharmacy=a");
+const detailNavigation = createAppNavigation(detailLink);
+createAppNavigation(detailLink);
+assert.equal(detailLink.history.length, 3, "Reloading pharmacy details must reuse the history entry");
+detailNavigation.go(new URLSearchParams({ page: "Dashboard" }));
+assert.equal(detailNavigation.onPopState().toString(), "page=Dashboard", "Explicit close must return to the tab behind a deep-linked detail");
+for (let i = 0; i < 3; i++) {
+  detailNavigation.go(new URLSearchParams({ page: "Dashboard", pharmacy: "a" }));
+  detailNavigation.go(new URLSearchParams({ page: "Dashboard" }));
+  detailNavigation.onPopState();
+}
+assert.equal(detailLink.history.length, 3, "Opening and closing details repeatedly must not accumulate history");
+detailNavigation.go(new URLSearchParams({ page: "Dashboard", pharmacy: "a" }));
+detailNavigation.go(new URLSearchParams({ page: "Sales" }));
+assert.equal(detailNavigation.onPopState().toString(), "page=Sales", "A transaction shortcut must replace the underlying page after closing the detail");
+detailLink.history.back();
+assert.equal(detailLink.location.hash, "#page=Start", "A transaction shortcut must keep the single Back step to Mulai");
+
 const previousWindow = globalThis.window;
 let event;
 try { globalThis.window = { dispatchEvent: (value) => { event = value; } }; returnToStart(); }

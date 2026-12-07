@@ -1,11 +1,58 @@
 import React, { useEffect, useRef, useState } from "react";
 
 const shortMonth = new Intl.DateTimeFormat("id-ID", { month: "short", year: "2-digit", timeZone: "UTC" });
+const mediumMonth = new Intl.DateTimeFormat("id-ID", { month: "short", year: "numeric", timeZone: "UTC" });
+const compactMonth = new Intl.DateTimeFormat("id-ID", { month: "short", timeZone: "UTC" });
 const longMonth = new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric", timeZone: "UTC" });
 const compactNumber = new Intl.NumberFormat("id-ID", { notation: "compact", maximumFractionDigits: 1 });
 
 export function dashboardMonthLabel(month, short = false) {
-  return (short ? shortMonth : longMonth).format(new Date(`${month}-01T00:00:00Z`));
+  if (!month || !/^\d{4}-(0[1-9]|1[0-2])$/.test(String(month))) return String(month || "");
+  const date = new Date(`${month}-01T00:00:00Z`);
+  if (short === "compact") return compactMonth.format(date);
+  if (short === "medium") return mediumMonth.format(date);
+  return (short ? shortMonth : longMonth).format(date);
+}
+
+export function niceScale(values, segments = 4) {
+  const finite = values.filter((value) => Number.isFinite(value));
+  const minVal = Math.min(0, ...finite);
+  const maxVal = Math.max(0, ...finite);
+  const span = maxVal - minVal;
+  if (span <= 0) {
+    const ticks = Array.from({ length: segments + 1 }, (_, index) => index);
+    return { low: 0, high: segments, step: 1, ticks };
+  }
+  const rawStep = span / segments;
+  const magnitude = 10 ** Math.floor(Math.log10(rawStep));
+  const candidates = [1, 2, 2.5, 4, 5, 8, 10];
+  let step = magnitude * 10;
+  for (const factor of candidates) {
+    const candidate = factor * magnitude;
+    const low = Math.floor(minVal / candidate) * candidate;
+    const high = Math.ceil(maxVal / candidate) * candidate;
+    if (Math.round((high - low) / candidate) <= segments) {
+      step = candidate;
+      break;
+    }
+  }
+  const low = Math.floor(minVal / step) * step;
+  const high = Math.max(low + step * segments, Math.ceil(maxVal / step) * step);
+  const actualStep = (high - low) / segments;
+  const ticks = Array.from({ length: segments + 1 }, (_, index) => {
+    const value = low + actualStep * index;
+    return Math.abs(value) < 1e-9 ? 0 : Math.round(value * 1e6) / 1e6;
+  });
+  return { low, high, step: actualStep, ticks };
+}
+
+function roundedBarPath(x, y, width, height, radius, downward = false) {
+  const r = Math.min(radius, width / 2, height / 2);
+  if (r <= 0.5) return `M${x},${y}h${width}v${height}h${-width}Z`;
+  if (downward) {
+    return `M${x},${y}h${width}v${height - r}a${r},${r} 0 0 1 ${-r},${r}h${-(width - 2 * r)}a${r},${r} 0 0 1 ${-r},${-r}Z`;
+  }
+  return `M${x},${y + r}a${r},${r} 0 0 1 ${r},${-r}h${width - 2 * r}a${r},${r} 0 0 1 ${r},${r}v${height - r}h${-width}Z`;
 }
 
 export function DashboardTrend({ title, rows, series, format, unit, line = false, extra = null, currentMonth }) {
@@ -23,9 +70,9 @@ export function DashboardTrend({ title, rows, series, format, unit, line = false
     return () => { observer?.disconnect(); window.removeEventListener("resize", measure); };
   }, []);
   const values = rows.flatMap((row) => series.map((item) => row[item.key])).filter((value) => value != null);
-  const low = Math.floor(Math.min(0, ...values) / 4) * 4;
-  const high = Math.max(low === 0 ? 4 : 0, Math.ceil(Math.max(0, ...values) / 4) * 4);
-  const left = 54, right = width - 12, top = 22, bottom = 226;
+  const { low, high, ticks } = niceScale(values, 4);
+  const narrow = width < 440;
+  const left = narrow ? 50 : 56, right = width - 10, top = 22, bottom = 226;
   const step = (right - left) / Math.max(1, rows.length);
   const x = (index) => left + step * (index + 0.5);
   const y = (value) => bottom - (value - low) / (high - low) * (bottom - top);
@@ -33,10 +80,10 @@ export function DashboardTrend({ title, rows, series, format, unit, line = false
   const selected = active == null ? null : rows[active];
   const describe = (row) => `${dashboardMonthLabel(row.month)}${row.month === currentMonth ? ", bulan berjalan" : ""}: ${series.map((item) => `${item.label} ${format(row[item.key])}`).join(", ")}${extra ? `, ${extra.label} ${extra.format(row[extra.key])}` : ""}`;
   return <div className="dashboard-trend">
-    <ul className="chart-legend" aria-label={`Legenda ${title}`}>{series.map((item, index) => <li key={item.key}><i className={`chart-color-${index}`} /><span>{item.label}</span></li>)}</ul>
+    <ul className="chart-legend" aria-label={`Legenda ${title}`}>{series.map((item, index) => <li key={item.key}><i className={`chart-color-${index}`} aria-hidden="true" /><span>{item.label}</span></li>)}</ul>
     <svg ref={svgRef} viewBox={`0 0 ${width} 264`} role="group" aria-label={`${title}, ${unit}`}>
       <text x={left} y={12} className="chart-unit">{unit}</text>
-      {Array.from({ length: 5 }, (_, index) => low + (high - low) * index / 4).map((tick) => <g key={tick} aria-hidden="true">
+      {ticks.map((tick) => <g key={tick} aria-hidden="true">
         <line x1={left} x2={right} y1={y(tick)} y2={y(tick)} className={tick === 0 ? "chart-zero" : "chart-gridline"} />
         <text x={left - 8} y={y(tick) + 4} textAnchor="end" className="chart-tick">{compactNumber.format(tick)}</text>
       </g>)}
@@ -45,16 +92,20 @@ export function DashboardTrend({ title, rows, series, format, unit, line = false
       {rows.map((row, index) => <g key={row.month} className="chart-point" role="button" tabIndex={0} aria-label={describe(row)} aria-pressed={active === index}
         onFocus={() => setActive(index)} onBlur={() => setActive(null)} onClick={() => setActive(index)} onMouseEnter={() => setActive(index)}
         onKeyDown={(event) => { if (["Enter", " "].includes(event.key)) { event.preventDefault(); setActive(index); } else if (event.key === "Escape") setActive(null); }}>
-        <rect className="chart-hit-area" x={left + step * index + 1} y={top} width={step - 2} height={bottom - top + 30} rx={4} />
+        <rect className="chart-hit-area" x={left + step * index + 1} y={top} width={Math.max(1, step - 2)} height={bottom - top + 30} rx={6} />
         {series.map((item, seriesIndex) => {
           const value = row[item.key];
           if (value == null) return null;
           const color = value < 0 ? "chart-negative" : `chart-color-${seriesIndex}`;
-          const barWidth = Math.min(28, step * 0.7 / series.length);
-          return line ? <circle key={item.key} cx={x(index)} cy={y(value)} r={active === index ? 5 : 3.5} className={`chart-dot ${color}`} />
-            : <rect key={item.key} x={x(index) - barWidth * series.length / 2 + barWidth * seriesIndex + 1} y={Math.min(zero, y(value))} width={Math.max(1, barWidth - 2)} height={Math.max(value === 0 ? 1 : 2, Math.abs(zero - y(value)))} rx={2} className={`chart-column ${color}`} />;
+          const barWidth = Math.min(30, step * 0.68 / series.length);
+          const barX = x(index) - barWidth * series.length / 2 + barWidth * seriesIndex + 1;
+          const barY = Math.min(zero, y(value));
+          const barHeight = Math.max(value === 0 ? 1.5 : 3, Math.abs(zero - y(value)));
+          const currentAccent = !line && series.length === 1 && row.month === currentMonth && value >= 0 ? " is-current" : "";
+          return line ? <circle key={item.key} cx={x(index)} cy={y(value)} r={active === index ? 5.5 : 4} className={`chart-dot ${color}`} />
+            : <path key={item.key} d={roundedBarPath(barX, barY, Math.max(2, barWidth - 2), barHeight, 4, value < 0)} className={`chart-column ${color}${currentAccent}`} />;
         })}
-        <text x={x(index)} y={bottom + 24} textAnchor="middle" className="chart-month">{dashboardMonthLabel(row.month, true)}{row.month === currentMonth ? "*" : ""}</text>
+        <text x={x(index)} y={bottom + 24} textAnchor="middle" className="chart-month">{dashboardMonthLabel(row.month, narrow ? "compact" : true)}{row.month === currentMonth ? "*" : ""}</text>
       </g>)}
     </svg>
     <div className="chart-point-detail" role="status" aria-live="polite">{selected ? <><strong>{dashboardMonthLabel(selected.month)}{selected.month === currentMonth ? " · Bulan berjalan" : ""}</strong><dl>{series.map((item) => <div key={item.key}><dt>{item.label}</dt><dd>{format(selected[item.key])}</dd></div>)}{extra && <div><dt>{extra.label}</dt><dd>{extra.format(selected[extra.key])}</dd></div>}</dl></> : <span>Enam bulan hingga {dashboardMonthLabel(rows.at(-1).month)}{rows.some((row) => row.month === currentMonth) ? ". * Bulan berjalan." : "."}</span>}</div>

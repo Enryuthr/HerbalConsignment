@@ -59,20 +59,23 @@ assert.equal(render().props["aria-busy"], false);
 
 let homeCalls = 0, closeCalls = 0, busyDialog = false;
 const dialogStart = source.indexOf("function Dialog(");
+const crudSource = source.slice(source.indexOf("function CrudPage("), dialogStart);
 const dialogSource = source.slice(dialogStart, source.indexOf("\nfunction ", dialogStart + 1));
 const actionsStart = source.indexOf("function Actions(");
 const actionsSource = source.slice(actionsStart, source.indexOf("\nfunction ", actionsStart + 1));
-const navigationUi = runInNewContext(transformSync(`const PageVisibility = {}; ${dialogSource}\n${actionsSource}\n({ Dialog, Actions });`, { loader: "jsx" }).code, {
+const navigationUi = runInNewContext(transformSync(`const PageVisibility = {}; ${crudSource}\n${dialogSource}\n${actionsSource}\n({ CrudPage, Dialog, Actions });`, { loader: "jsx" }).code, {
   React: { createElement: (tag, props, ...children) => ({ tag, props: props || {}, children }), useContext: () => true },
   useRef: () => ({ current: { querySelector: () => busyDialog } }), useEffect() {},
-  createPortal: (node) => node, document: { body: {} }, X: "close-icon", Save: "save-icon",
+  createPortal: (node) => node, document: { body: {} }, X: "close-icon", Plus: "add-icon",
   returnToStart: () => { homeCalls++; },
 });
 const actions = navigationUi.Actions({ back: () => { closeCalls++; } });
 actions.children.at(-1).props.onClick();
 assert.equal(closeCalls, 1);
 assert.equal(homeCalls, 1, "The form Back button must request Mulai");
-const dialog = navigationUi.Dialog({ title: "Tambah penjualan", open: true, onClose: () => { closeCalls++; } });
+const formPage = navigationUi.CrudPage({ formTitle: "Tambah penjualan", formOpen: true, onAdd() {}, closeForm() { closeCalls++; } });
+const transactionDialog = formPage.children[0].children.find((child) => child.tag === navigationUi.Dialog);
+const dialog = navigationUi.Dialog(transactionDialog.props);
 const closeButton = dialog.children[0].children.at(-1);
 busyDialog = true;
 closeButton.props.onClick();
@@ -82,4 +85,10 @@ closeButton.props.onClick();
 assert.equal(homeCalls, 2, "The X button must request Mulai");
 dialog.props.onCancel({ preventDefault() {} });
 assert.equal(homeCalls, 3, "Escape must use the same return behavior");
+let pharmacyCloses = 0;
+const pharmacy = navigationUi.Dialog({ title: "Detail apotek", open: true, onClose: () => { pharmacyCloses++; } });
+pharmacy.children[0].children.at(-1).props.onClick();
+pharmacy.props.onCancel({ preventDefault() {} });
+assert.equal(pharmacyCloses, 2, "X and Escape must close the pharmacy details");
+assert.equal(homeCalls, 3, "Closing pharmacy details must leave the underlying tab active");
 console.log("UI save feedback and duplicate submission checks passed");

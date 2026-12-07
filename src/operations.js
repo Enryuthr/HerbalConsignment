@@ -1,10 +1,6 @@
-import { normalizeData, inventoryMovementRows, sales, stockReportRows, balanceReportRows, saleOmzet, totals, today, remainingStockLots } from "./reports.js";
+import { normalizeData, inventoryMovementRows, sales, stockReportRows, balanceReportRows, saleOmzet, totals, today, remainingStockLots, monthEnd } from "./reports.js";
 
-export function monthEnd(month) {
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month || "")) throw new Error("Pilih bulan yang valid.");
-  const [year, value] = month.split("-").map(Number);
-  return new Date(Date.UTC(year, value, 0)).toISOString().slice(0, 10);
-}
+export { monthEnd };
 
 const stockKey = (row) => `${row.pharmacy_id}:${row.product_id}`;
 const byDate = (a, b) => String(a.date).localeCompare(String(b.date)) || String(a.id).localeCompare(String(b.id));

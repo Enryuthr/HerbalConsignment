@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { availableStock, balanceReportRows, dashboardInsight, financeCashbookRows, inventoryMovementRows, inventoryReturnLoss, pharmacyStock, stockReportRows, totals, validateInventoryReturn } from "../src/reports.js";
+import { availableStock, balanceReportRows, dashboardInsight, financeCashbookRows, inventoryMovementRows, inventoryReturnLoss, pharmacyStock, stockReportRows, stockSpendingLimit, totals, validateInventoryReturn } from "../src/reports.js";
 
 const data = {
   products: [{ id: "p1", code: "P001", name: "Oil", purchase_price: 10000, selling_price: 15000 }],
@@ -167,5 +167,41 @@ assert.deepEqual(dashboardInsight(monthlyProfitData, { pharmacyId: "ph1" }, "mon
 const expenseOnlyData = { expenses: Array.from({ length: 9 }, (_, index) => ({ id: `e-${index}`, date: `2026-${String(index + 1).padStart(2, "0")}-01`, amount: 1000 })) };
 assert.deepEqual(dashboardInsight(expenseOnlyData, {}, "monthlyProfit").map((row) => [row.label, row.value]), ["04", "05", "06", "07", "08", "09"].map((month) => [`2026-${month}`, -1000]), "Show the latest six activity months in chronological order even without sales");
 assert.deepEqual(dashboardInsight({}, {}, "monthlyProfit"), []);
+
+const stockHistory = {
+  payments: [
+    { code: "PAY001", date: "2026-07-10", amount_paid: 30000000 },
+    { code: "PAY002", date: "2026-08-10", amount_paid: 20000000 },
+    { code: "PAY003", date: "2026-08-20", amount_paid: 9000000 },
+    { code: "PAY004", date: "2026-09-10", amount_paid: 36000000 },
+    { code: "PAY005", date: "2026-08-15", amount_paid: 80000000, voided_at: "2026-08-16" },
+    { code: "PAY006", date: "2026-10-10", amount_paid: 32000000 },
+  ],
+  expenses: [
+    { code: "E001", date: "2026-07-11", amount: 900000 },
+    { code: "E002", date: "2026-09-11", amount: 1200000 },
+    { code: "E003", date: "2026-09-12", amount: 50000000, voided_at: "2026-09-13" },
+    { code: "E004", date: "2026-10-11", amount: 2000000 },
+  ],
+  supplierPayments: [
+    { code: "SP001", date: "2026-06-10", amount: 75000000 },
+    { code: "SP002", date: "2026-09-22", amount: 25000000 },
+  ],
+};
+assert.deepEqual(stockSpendingLimit(stockHistory, "2026-10"), {
+  firstMonth: "2026-07", lastMonth: "2026-09", limit: 30466666,
+}, "Average all completed-month receipts, subtract the highest expenses, and round down to whole rupiah");
+assert.deepEqual(stockSpendingLimit(stockHistory, "2026-11"), {
+  firstMonth: "2026-07", lastMonth: "2026-10", limit: 29750000,
+}, "The newly closed month contributes its receipts and expenses automatically");
+assert.equal(stockSpendingLimit(stockHistory, "2026-09").limit, 28600000, "Ignore the planning month's changes until it closes");
+assert.equal(stockSpendingLimit(stockHistory, "2026-10", { amount: 6000000, endMonth: "2026-10" }).limit, 24466666, "The last installment month is inclusive");
+assert.equal(stockSpendingLimit(stockHistory, "2026-10", { amount: 6000000, endMonth: "2026-09" }).limit, 30466666, "Expired installments free up their budget");
+assert.equal(stockSpendingLimit(stockHistory, "2026-10", { amount: 32000000, endMonth: "" }).limit, 0, "Expenses and debt can exhaust the whole stock budget");
+assert.equal(stockSpendingLimit({ ...stockHistory, payments: stockHistory.payments.filter((row) => row.date < "2026-09-01") }, "2026-10").limit, 18466666, "A completed month without collections counts as zero receipts");
+assert.equal(stockSpendingLimit(stockHistory, "2026-07"), null, "When no completed collection month exists, there is no estimate");
+assert.deepEqual(stockSpendingLimit({ payments: [{ code: "PAY007", date: "2026-12-31", amount_paid: 12000 }] }, "2027-01"), {
+  firstMonth: "2026-12", lastMonth: "2026-12", limit: 12000,
+});
 
 console.log("report tests passed");

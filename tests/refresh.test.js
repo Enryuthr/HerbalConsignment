@@ -17,6 +17,7 @@ function session({ loaded = true, context = { business: { id: "business" }, role
   const contexts = [], contextRequests = [], contextRef = { current: context };
   const flags = { ready: loaded, role: context?.role || "", business: context?.business || null, accessRequired: false };
   const ui = { action: { tab: "Deliveries", key: 1 }, pharmacyId: "old-pharmacy", recentIds: ["old-pharmacy"], preferenceScope: "user:business", filters: { month: "2026-10", pharmacyId: "old-pharmacy", productId: "old-product" } };
+  ui.reportFilters = { month: "", pharmacyId: "old-pharmacy", startDate: "2026-10-01", endDate: "2026-10-31" };
   const writeContexts = [], cleared = [];
   let currentData = initialData;
   let message = "Previous error";
@@ -36,6 +37,7 @@ function session({ loaded = true, context = { business: { id: "business" }, role
     setBusiness: (value) => { flags.business = value; }, setRole: (value) => { roles.push(value); flags.role = value; }, setWriteContext: (...value) => writeContexts.push(value), setCachedAt: (value) => cacheDates.push(value), setDataReady: (value) => { flags.ready = value; },
     setAccessRequired: (value) => { flags.accessRequired = value; }, setPendingEntries: noop, setPendingError: noop, emptyData,
     setQuickAction: (value) => { ui.action = value; }, setQuickPharmacyId: (value) => { ui.pharmacyId = value; }, setRecentPharmacyIds: (value) => { ui.recentIds = value; }, setPharmacyPreferenceScope: (value) => { ui.preferenceScope = value; }, setFilters: (update) => { ui.filters = update(ui.filters); },
+    setReportFilters: (update) => { ui.reportFilters = update(ui.reportFilters); },
     setMessage: (value) => { message = value; }, toast: (set, value) => set(value),
   });
   return { refresh, pending, loading, data, errors, snapshots, roles, cacheDates, saves, contexts, contextRequests, contextRef, flags, ui, writeContexts, cleared, notice: () => notice, message: () => message };
@@ -170,6 +172,8 @@ try {
   assert.equal(lostAccess.ui.recentIds.length, 0);
   assert.equal(lostAccess.ui.filters.pharmacyId, "");
   assert.equal(lostAccess.ui.filters.productId, "");
+  assert.equal(lostAccess.ui.reportFilters.pharmacyId, "");
+  assert.equal(lostAccess.ui.reportFilters.startDate, "2026-10-01");
   assert.equal(lostAccess.ui.filters.month, "2026-10", "Keep the selected reporting month while clearing business-specific IDs");
   assert.equal(lostAccess.notice(), null);
   assert.ok(Object.values(lostAccess.data.at(-1)).every((rows) => rows.length === 0));

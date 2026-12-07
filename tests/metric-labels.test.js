@@ -1,4 +1,4 @@
-import { displayName } from "../src/locale.js";
+import { displayName, formatDisplayDate, shiftMonth } from "../src/locale.js";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, mkdirSync, writeFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
@@ -16,12 +16,12 @@ import * as dailyWorkflow from "../src/dailyWorkflow.js";
 
 const source = readFileSync(new URL("../src/main.jsx", import.meta.url), "utf8");
 const detailSource = readFileSync(new URL("../src/PharmacyDetail.jsx", import.meta.url), "utf8").replace(/^import .*;\r?\n/gm, "").replace("export default function", "function");
-const bindings = { displayName, React, useEffect, useId, useMemo, useRef, useState, Combobox, createPortal: (children) => children, document: { body: {} }, serializeCsv, ...icons, Map, Set, ...reports, ...labels, ...dailyWorkflow };
+const bindings = { displayName, formatDisplayDate, shiftMonth, React, useEffect, useId, useMemo, useRef, useState, Combobox, createPortal: (children) => children, document: { body: {} }, serializeCsv, ...icons, Map, Set, ...reports, ...labels, ...dailyWorkflow };
 const PharmacyDetail = runInNewContext(transformSync(`${detailSource}\nPharmacyDetail;`, { loader: "jsx" }).code, bindings);
 const chartSource = readFileSync(new URL("../src/DashboardCharts.jsx", import.meta.url), "utf8").replace(/^import .*;\r?\n/gm, "").replace(/^export /gm, "");
 const chartComponents = runInNewContext(transformSync(`${chartSource}\n({ DashboardTrend, DashboardRanking, dashboardMonthLabel });`, { loader: "jsx" }).code, bindings);
 const businessSource = readFileSync(new URL("../src/BusinessTools.jsx", import.meta.url), "utf8").replace(/^import .*;\r?\n/gm, "").replace(/^export /gm, "");
-const businessComponents = runInNewContext(transformSync(`${businessSource}\n({ DailyHome, OwnerControls, CollectionsPage, SaveConfirmation });`, { loader: "jsx" }).code, { ...bindings, ...operations });
+const businessComponents = runInNewContext(transformSync(`${businessSource}\n({ DailyHome, OwnerControls, CollectionsPage, SaveConfirmation, StockSpendingLimit });`, { loader: "jsx" }).code, { ...bindings, ...operations, ...chartComponents, today: () => "2026-09-15" });
 const downloads = [];
 const code = source.slice(source.indexOf("const THEME_KEY"), source.lastIndexOf('createRoot(document'));
 const ui = runInNewContext(transformSync(`${code}\ndownloadFile = (name, content) => downloads.push({ name, content });\n({ Dashboard, Finance, Reports, Inventory, InventoryMovements, Sales, Products, Pharmacies, Metric, Table, AppSidebar, Topbar, AuthScreen, Team, Audit, InventoryReturns, Payments, SupplierPayments, Expenses, ProductForm, PharmacyForm, DeliveryForm, SaleForm, InventoryReturnForm, PaymentForm, SupplierPaymentForm, ExpenseForm, TeamForm, friendlySupabaseError, movementTypeOptions, expenseCategoryOptions, teamRoleOptions, ownerTabs, sharedUi, exportCsv, exportMonthlyReport, pharmacyMoneyRows });`, { loader: "jsx" }).code, { ...bindings, ...chartComponents, ...businessComponents, PharmacyDetail, downloads });
@@ -55,10 +55,8 @@ pages.DailyHome = renderToStaticMarkup(React.createElement(businessComponents.Da
 pages.OwnerControls = renderToStaticMarkup(React.createElement(businessComponents.OwnerControls, { ...props, ui: ui.sharedUi }));
 pages.CollectionsPage = renderToStaticMarkup(React.createElement(businessComponents.CollectionsPage, { ...props, ui: ui.sharedUi }));
 assert.match(pages.DailyHome, /aria-label="Apotek"/);
-assert.deepEqual([...pages.DailyHome.matchAll(/<strong>Catat ([^<]+)<\/strong>/g)].map((match) => match[1]), ["pengiriman", "penjualan", "pembayaran"], "Mulai must expose all three daily recording tasks in workflow order");
-assert.match(pages.DailyHome, /Catat penjualan/);
-assert.match(pages.DailyHome, /Catat pembayaran/);
-assert.match(pages.DailyHome, /Tersimpan di server/);
+assert.deepEqual([...pages.DailyHome.matchAll(/>Catat (pengiriman|penjualan|pembayaran)</g)].map((match) => match[1]), ["pengiriman", "penjualan", "pembayaran"], "Mulai must expose all three daily recording tasks in workflow order");
+assert.doesNotMatch(pages.DailyHome, /Bantuan|Apotek terakhir diingat/);
 const paymentHistory = renderToStaticMarkup(React.createElement(ui.Payments, { ...props, filters: { month: "2026-08" } }));
 assert.match(paymentHistory, /60\.000/);
 assert.match(paymentHistory, /<summary>2026-08-15 · Rincian<\/summary>/, "The date and an explicit details action remain visible");
@@ -73,6 +71,7 @@ assert.doesNotMatch(renderToStaticMarkup(React.createElement(ui.Payments, { ...p
 const receiptNotice = { state: "saved", receipt: dailyWorkflow.receiptReference("sale", { id: "s" }, { savedAt: "2026-11-02T03:05:00Z" }) };
 const receiptProps = { notice: receiptNotice, data, onEdit: noop, onClose: noop };
 const receiptHtml = renderToStaticMarkup(React.createElement(businessComponents.SaveConfirmation, { ...receiptProps, canEdit: true }));
+assert.match(receiptHtml, /Tersimpan di server/);
 assert.match(receiptHtml, /54\.000/);
 assert.match(receiptHtml, /WIB/);
 assert.match(receiptHtml, /Lihat catatan/);
@@ -92,7 +91,7 @@ for (const incompleteNotice of [{ ...deliveryNotice, state: "pending" }, { ...de
   assert.doesNotMatch(renderToStaticMarkup(React.createElement(businessComponents.SaveConfirmation, { ...receiptProps, notice: incompleteNotice })), /20 unit dikirim|Produk herbal contoh/, "Queued or stale delivery data must not appear confirmed");
 }
 assert.match(pages.OwnerControls, /Catat hasil hitung fisik/);
-assert.match(pages.OwnerControls, /alokasi perkiraan FEFO/);
+assert.match(pages.OwnerControls, /tanggal kedaluwarsa terdekat lebih dulu/);
 assert.match(pages.OwnerControls, /belum memiliki tanggal kedaluwarsa/);
 assert.match(pages.CollectionsPage, /Belum disepakati/);
 for (const name of ["ProductForm", "PharmacyForm", "DeliveryForm", "SaleForm", "InventoryReturnForm", "PaymentForm", "SupplierPaymentForm", "ExpenseForm", "TeamForm", "AppSidebar", "AuthScreen"]) {
@@ -126,7 +125,40 @@ const negativeData = {
 };
 assert.doesNotMatch(renderToStaticMarkup(React.createElement(ui.Inventory, { data: negativeData })), /Produk negatif legacy/);
 assert.match(pages.Finance, /bukan bukti uang dibayarkan/);
+const stockLimitAmount = /class="stock-limit-result" role="status"><strong>Rp\s*60\.000<\/strong>/;
+assert.match(pages.Finance, /Batas bayar stok sebelum cicilan/);
+assert.match(pages.Finance, stockLimitAmount, "Show the estimate without requesting manual cash values");
+assert.match(pages.Finance, /Rata-rata setoran bulanan dikurangi pengeluaran bulanan tertinggi/);
+assert.doesNotMatch(pages.Finance, /Kalkulator kas usaha|Rencana pembayaran|Sisa kas setelah belanja/);
+const filteredFinance = renderToStaticMarkup(React.createElement(ui.Finance, { ...props, scope: "owner:b", filters: { month: "2026-08", pharmacyId: "a" } }));
+assert.match(filteredFinance, /September 2026 · Seluruh usaha/);
+assert.match(filteredFinance, stockLimitAmount, "The current company limit is independent of the ledger filters");
+assert.match(filteredFinance, /<details><summary[^>]+><span>Atur cicilan<\/span><\/summary><form class="stock-limit-settings"/, "Loan settings are collapsed by default");
+const loadingFinance = renderToStaticMarkup(React.createElement(ui.Finance, { ...props, stockHistoryReady: false }));
+assert.match(loadingFinance, /Riwayat kas belum tersedia/);
+assert.doesNotMatch(loadingFinance, stockLimitAmount);
 assert.match(pages.Reports, /Pembayaran dikurangi HPP \(Rp\)/);
+assert.match(pages.Reports, /Pendapatan penjualan periode ini \(Rp\)/);
+assert.match(pages.Reports, /data-label="Pendapatan penjualan hingga akhir bulan \(Rp\)"/);
+const separatedCredits = {
+  ...data,
+  pharmacies: [...data.pharmacies, { id: "b", name: "Apotek B" }],
+  salesReports: [...data.salesReports, { id: "s-b", date: "2026-09-02", pharmacy_id: "b" }],
+  salesItems: [...data.salesItems, { id: "si-b", report_id: "s-b", product_id: "p", quantity_sold: 1, selling_price: 4000, purchase_price: 1000 }],
+};
+for (const name of ["Finance", "Reports"]) {
+  const markup = renderToStaticMarkup(React.createElement(ui[name], { ...props, data: separatedCredits }));
+  const cards = [...markup.matchAll(/<article class="metric [\s\S]*?<\/article>/g)].map((match) => match[0]);
+  assert.match(cards.find((card) => card.includes("Tagihan belum dibayar")), /Rp\s*4\.000/);
+  assert.match(cards.find((card) => card.includes("Kredit pelanggan")), /Rp\s*6\.000/);
+}
+const debtHtml = renderToStaticMarkup(React.createElement(ui.Dashboard, { ...props, data: separatedCredits }));
+const debtCard = [...debtHtml.matchAll(/<article class="metric [\s\S]*?<\/article>/g)].find((match) => match[0].includes("outstanding-list"))[0];
+assert.match(debtCard, /<details class="metric-breakdown">\s*<summary>/);
+assert.match(debtCard, /1 apotek/);
+assert.match(debtCard, /<button[^>]*><span>Apotek B<\/span><span>Rp\s*4\.000<\/span><\/button>/);
+assert.doesNotMatch(debtCard, /Apotek contoh/, "A pharmacy with a credit does not appear among unpaid pharmacies");
+assert.match(pages.Dashboard, /Tidak ada tagihan\./);
 assert.match(pages.Dashboard, /Belum dikurangi pengeluaran usaha bersama/);
 const monthlyProfitHtml = renderToStaticMarkup(React.createElement(ui.Dashboard, { ...props, insight: "monthlyProfit" }));
 assert.match(monthlyProfitHtml, /Keuntungan penjualan bulanan \(Rp\)/);
@@ -139,14 +171,44 @@ assert.match(lossHtml, /chart-dot chart-negative/);
 const pharmacyProfitHtml = renderToStaticMarkup(React.createElement(ui.Dashboard, { ...props, insight: "monthlyProfit", filters: { ...filters, pharmacyId: "a" } }));
 assert.match(pharmacyProfitHtml, /Pengeluaran usaha bersama belum dialokasikan ke apotek/);
 assert.match(pharmacyProfitHtml, /data-label="Pengeluaran \(Rp\)">Belum dialokasikan<\/td>/);
+assert.match(pharmacyProfitHtml, /<span class="metric-status">Belum dialokasikan<\/span>/, "An unallocated expense reads as a status in the summary card");
 assert.match(pharmacyProfitHtml, /data-label="Keuntungan \(Rp\)">Rp\s*14\.000<\/td>/);
 const chartDisclosures = [...pages.Dashboard.matchAll(/<details class="panel dashboard-chart"[^>]*>/g)].map((match) => match[0]);
+assert.match(pages.Dashboard, /<details class="panel dashboard-average" aria-labelledby="dashboard-average-title"><summary[^>]*><h3[^>]*>Rata-rata bulanan<\/h3>/);
 assert.equal(chartDisclosures.length, 9, "All charts remain available as compact disclosures");
 assert.ok(chartDisclosures.every((tag) => !/\bopen\b/.test(tag)), "Charts start collapsed");
-assert.equal((pages.Dashboard.match(/<details class="metric-breakdown">/g) || []).length, 6, "Headline values stay visible with details collapsed");
+assert.equal((pages.Dashboard.match(/<details class="metric-breakdown">/g) || []).length, 6, "Headline values stay visible in the six tappable cards");
 assert.match(pages.Dashboard, /<details class="panel attention-panel dashboard-stock-queues"[^>]*><summary/);
+assert.match(pages.Dashboard, /Stok 3 bulan ke atas<\/h3><small class="muted">Kiriman Juni 2026<\/small><\/div><span class="chart-period" aria-live="polite">0 unit<\/span>/);
+const agedDashboard = renderToStaticMarkup(React.createElement(ui.Dashboard, {
+  ...props, filters: { month: "2025-06" }, data: { ...data, deliveryBatches: [{ ...data.deliveryBatches[0], date: "2025-03-31" }] },
+}));
+const agingPanel = agedDashboard.match(/<details class="panel dashboard-aged-stock"[^>]*>[\s\S]*?<\/details>/)?.[0] || "";
+assert.match(agingPanel, /Stok 3 bulan ke atas<\/h3><\/div><span class="chart-period aged-stock-total" aria-live="polite">20 unit<\/span>/);
+assert.match(agingPanel, /aria-pressed="true">Per produk<\/button>/);
+assert.match(agingPanel, /aria-pressed="false">Per apotek<\/button>/);
+assert.match(agingPanel, /<label>Bulan pengiriman<select><option value="" selected="">Semua bulan<\/option><option value="2025-03">Maret 2025<\/option>/);
+assert.match(agingPanel, /<label>Urutkan<select><option value="highest" selected="">Unit terbanyak<\/option><option value="lowest">Unit tersedikit<\/option><option value="name">Nama A–Z<\/option>/);
+assert.match(agingPanel, /<strong>Produk herbal contoh dengan nama yang panjang<\/strong><span class="chart-period">20 unit<\/span>/);
+assert.match(agingPanel, /<time class="aged-stock-date" datetime="2025-03-31"/i);
+assert.match(agingPanel, /<button type="button" class="text-link">Apotek contoh dengan nama yang cukup panjang<\/button>/);
+assert.doesNotMatch(agingPanel.split(">")[0], /\bopen\b/, "Keep the dashboard compact with aged-stock details collapsed");
+const juneDashboard = renderToStaticMarkup(React.createElement(ui.Dashboard, {
+  ...props, filters: { month: "2026-11" },
+  data: { ...data,
+    deliveryBatches: [{ ...data.deliveryBatches[0], date: "2026-06-15" }, { ...data.deliveryBatches[0], id: "later", date: "2026-07-15" }],
+    deliveryItems: [...data.deliveryItems, { ...data.deliveryItems[0], id: "later-item", batch_id: "later", quantity_sent: 7 }],
+  },
+}));
+const juneAgingPanel = juneDashboard.match(/<details class="panel dashboard-aged-stock"[^>]*>[\s\S]*?<\/details>/)?.[0] || "";
+assert.match(juneAgingPanel, /Kiriman Juni 2026<\/small><\/div><span class="chart-period aged-stock-total" aria-live="polite">16 unit<\/span>/, "The default total is June stock remaining after sales and returns, excluding July shipments");
+assert.match(juneAgingPanel, /<option value="2026-06" selected="">Juni 2026<\/option><option value="2026-07">Juli 2026<\/option>/);
+assert.match(juneAgingPanel, /data-label="Sisa stok lama \(unit\)">16<\/td>/, "The summary and details show the same remaining units");
 assert.doesNotMatch(pages.Finance, /metric-breakdown/, "Other report cards keep their existing layout");
 assert.equal((pages.Dashboard.match(/<article class="metric /g) || []).length, 6);
+assert.match(pages.Dashboard, /<small class="metric-caption">0 pengiriman · 0 unit<br\/><b>Rp\s*0<\/b> harga beli<\/small>/);
+const deliveryMonthDashboard = renderToStaticMarkup(React.createElement(ui.Dashboard, { ...props, filters: { month: "2026-08", pharmacyId: "a" } }));
+assert.match(deliveryMonthDashboard, /<small class="metric-caption">1 pengiriman · 20 unit<br\/><b>Rp\s*200\.000<\/b> harga beli<\/small><\/summary>/, "The shipment summary is visible before opening stock details");
 assert.equal((pages.Dashboard.match(/<svg[^>]*role="group"/g) || []).length, 4);
 assert.equal((pages.Dashboard.match(/class="chart-point"/g) || []).length, 24, "Every trend has six calendar-month points");
 assert.doesNotMatch(pages.Dashboard, /Analisis ringkasan|NaN|Infinity/);
@@ -159,7 +221,7 @@ for (const state of [{ loading: true }, { loadError: "Offline" }]) {
 }
 assert.equal(reports.paymentResultingBalance(34000, 20000, 20000), 34000);
 assert.equal(reports.paymentResultingBalance(34000, 60000, 20000), -6000);
-assert.match(source, /Pembayaran melebihi sisa tagihan\. Kelebihan tetap diperbolehkan\./);
+assert.match(source, /resultingBalance < 0 \? "Kredit pelanggan setelah disimpan"/, "Overpayment is explained as credit in the payment preview");
 for (const f of [filters, {}, { startDate: "2026-09-01", endDate: "2026-09-09" }]) {
   ui.exportCsv("stock-report", stock, Object.keys(stock[0]).filter((key) => !key.endsWith("_id")), f);
   ui.exportCsv("balance-report", balance, ["pharmacy", "omzet", "paid", "balance"], f);

@@ -2,7 +2,7 @@
 const displayLabels = {
   Start: "Mulai", Collections: "Tagihan & tindak lanjut", Controls: "Kontrol usaha",
   stock_count: "hitung fisik", monthly_review: "review bulanan", followup: "tindak lanjut",
-  Dashboard: "Ringkasan", Products: "Produk", Pharmacies: "Apotek", Inventory: "Persediaan",
+  Dashboard: "Ringkasan", Products: "Produk", Pharmacies: "Apotek", Inventory: "Stok",
   Movements: "Mutasi stok", Deliveries: "Pengiriman", Sales: "Penjualan", Returns: "Retur",
   Payments: "Pembayaran pelanggan", SupplierPayments: "Pembayaran pemasok", Expenses: "Pengeluaran", Finance: "Keuangan", Reports: "Laporan",
   Team: "Tim", Audit: "Riwayat aktivitas", Stock: "Stok",
@@ -20,6 +20,21 @@ const displayLabels = {
   lines: "Jumlah jenis produk", reason: "Alasan", display_name: "Nama pengguna", role: "Peran",
 };
 
+const shortDateFormatter = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
 export function displayName(value) {
   return Object.hasOwn(displayLabels, value) ? displayLabels[value] : value;
+}
+
+export function formatDisplayDate(isoDate) {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(String(isoDate))) return String(isoDate || "");
+  const parsed = new Date(`${isoDate}T00:00:00Z`);
+  if (!Number.isFinite(parsed.getTime())) return String(isoDate);
+  return shortDateFormatter.format(parsed);
+}
+
+export function shiftMonth(month, delta) {
+  if (!month || !/^\d{4}-(0[1-9]|1[0-2])$/.test(String(month))) return "";
+  const [year, value] = String(month).split("-").map(Number);
+  return new Date(Date.UTC(year, value - 1 + delta, 1)).toISOString().slice(0, 7);
 }

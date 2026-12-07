@@ -5,13 +5,13 @@ import { transformSync } from "esbuild";
 import * as icons from "lucide-react";
 import * as reports from "../src/reports.js";
 import * as dailyWorkflow from "../src/dailyWorkflow.js";
-import { displayName } from "../src/locale.js";
+import { displayName, formatDisplayDate, shiftMonth } from "../src/locale.js";
 
 const source = readFileSync(new URL("../src/main.jsx", import.meta.url), "utf8");
 const stored = new Map();
 let active, homeCalls = 0, request = 0;
 const ui = runInNewContext(transformSync(`${source.slice(source.indexOf("const THEME_KEY"), source.lastIndexOf("createRoot(document"))}\n({ Deliveries, Sales, Payments, DeliveryForm, SaleForm, PaymentForm });`, { loader: "jsx" }).code, {
-  ...icons, ...reports, ...dailyWorkflow, Map, Set, displayName,
+  ...icons, ...reports, ...dailyWorkflow, Map, Set, displayName, formatDisplayDate, shiftMonth,
   React: { createElement: (tag, props, ...children) => ({ tag, props: props || {}, children: children.flat() }), memo: (value) => value, createContext: (initial) => ({ initial }), useContext: (context) => context.initial === true ? active.visible : "u:b" },
   sessionStorage: { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value), removeItem: (key) => stored.delete(key) },
   crypto: { randomUUID: () => `request-${++request}` }, returnToStart: () => { homeCalls++; },

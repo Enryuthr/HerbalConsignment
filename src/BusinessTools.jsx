@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { CircleDollarSign, WalletCards, Package, Truck, Building2, ArrowRight } from "lucide-react";
-import { today, balanceReportRows, stockReportRows, productName } from "./reports.js";
+import { CircleDollarSign, Wallet, Truck, ChevronRight, History, HandCoins, Layers } from "lucide-react";
+import { formatDisplayDate } from "./locale.js";
+import { today, balanceReportRows, stockReportRows, productName, stockSpendingLimit } from "./reports.js";
+import { dashboardMonthLabel } from "./DashboardCharts.jsx";
 import { stockReconciliation, monthlyReviewChecks, reviewSourceHash, collectionRows, pharmacyStatement, lotStockRows } from "./operations.js";
 import { saveBusinessCheck } from "./data.js";
 import { serializeCsv } from "./csv.js";
@@ -9,25 +11,118 @@ import { savedReceipt } from "./dailyWorkflow.js";
 const money = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
 const numbers = new Intl.NumberFormat("id-ID");
 
+function installmentAmount(rawValue) {
+  const value = rawValue.trim().replace(/^Rp\s*/i, "");
+  if (!/^(?:\d+|\d{1,3}(?:\.\d{3})+|\d{1,3}(?:,\d{3})+)$/.test(value)) return NaN;
+  return Number(value.replace(/[.,]/g, ""));
+}
+
+function validInstallment(value) {
+  return Number.isSafeInteger(value?.amount) && value.amount >= 0
+    && (value.endMonth === "" || /^\d{4}-(0[1-9]|1[0-2])$/.test(value.endMonth));
+}
+
+export function StockSpendingLimit({ data, scope, ready }) {
+  const month = today().slice(0, 7);
+  const storageKey = scope ? `herbal_stock_installment:${scope}` : "";
+  const [installment, setInstallment] = useState(() => {
+    if (!storageKey) return null;
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey));
+      return validInstallment(saved) ? saved : null;
+    } catch {
+      return null;
+    }
+  });
+  const [settingsError, setSettingsError] = useState("");
+  const installmentDetails = useRef(null);
+  const estimate = useMemo(() => ready ? stockSpendingLimit(data, month, installment) : null, [data, month, installment, ready]);
+
+  function saveInstallment(event) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    const value = { amount: installmentAmount(fields.get("amount")), endMonth: fields.get("endMonth").trim() };
+    if (!validInstallment(value)) {
+      setSettingsError("Periksa nominal dan bulan terakhir cicilan.");
+      return;
+    }
+    setInstallment(value);
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(value));
+    } catch {
+      setSettingsError("Cicilan berlaku sampai halaman dimuat ulang.");
+      return;
+    }
+    setSettingsError("");
+    installmentDetails.current.open = false;
+    installmentDetails.current.querySelector("summary").focus();
+  }
+
+  return <section className="panel stock-limit">
+    <h3>{installment ? "Perkiraan batas bayar stok" : "Batas bayar stok sebelum cicilan"}</h3>
+    <p className="muted stock-limit-period">{dashboardMonthLabel(month)} · Seluruh usaha</p>
+    <div className="stock-limit-result" role="status">{estimate
+      ? <strong>{money.format(estimate.limit)}</strong>
+      : <span className="muted">{ready ? "Belum ada riwayat setoran bulanan." : "Riwayat kas belum tersedia."}</span>}
+    </div>
+    {estimate && <p className="muted">Mencakup seluruh pembayaran stok, termasuk tagihan pemasok. Cek saldo sebelum membayar.</p>}
+    <div className="stock-limit-actions">
+      {estimate && <details>
+        <summary className="dashboard-chart-summary"><span>Dasar hitung</span></summary>
+        <p className="muted">Sejak {dashboardMonthLabel(estimate.firstMonth)} hingga {dashboardMonthLabel(estimate.lastMonth)}. Rata-rata setoran bulanan dikurangi pengeluaran bulanan tertinggi{installment ? " dan cicilan yang jatuh tempo bulan ini" : ""}.</p>
+      </details>}
+      {storageKey && <details ref={installmentDetails}>
+        <summary className="dashboard-chart-summary"><span>{installment ? "Ubah cicilan" : "Atur cicilan"}</span></summary>
+        <form className="stock-limit-settings" onSubmit={saveInstallment}>
+          <label>Cicilan per bulan (Rp)<input name="amount" inputMode="numeric" autoComplete="off" placeholder="500.000…" defaultValue={installment ? numbers.format(installment.amount) : ""} required /></label>
+          <label>Bulan terakhir (opsional)<input name="endMonth" type="month" autoComplete="off" defaultValue={installment?.endMonth || ""} /></label>
+          <button type="submit">Simpan</button>
+          <small className="muted">Disimpan di perangkat ini.</small>
+          {settingsError && <p role="alert">{settingsError}</p>}
+        </form>
+      </details>}
+    </div>
+  </section>;
+}
+
 export function DailyHome({ data, pharmacyId, setPharmacyId, recentIds = [], openQuick, openPharmacy, navigate, ui, loading = false }) {
   const { Lookup } = ui;
+  const firstAction = useRef(null);
   const pharmacy = data.pharmacies.find((row) => row.id === pharmacyId);
+  const recent = recentIds.filter((id) => id !== pharmacyId).map((id) => data.pharmacies.find((row) => row.id === id)).filter(Boolean);
   const balance = useMemo(() => balanceReportRows(data, { pharmacyId, endDate: today() }).find((row) => row.pharmacy_id === pharmacyId)?.balance || 0, [data, pharmacyId]);
   const stock = useMemo(() => pharmacyId ? stockReportRows(data, { pharmacyId, endDate: today() }).reduce((sum, row) => sum + Math.max(0, row.remaining), 0) : 0, [data, pharmacyId]);
   return <section className="daily-home">
-    <section className="panel active-pharmacy"><div className="pharmacy-picker"><Lookup label="Apotek" value={pharmacyId} set={setPharmacyId} options={data.pharmacies} placeholder="Cari nama atau kode apotek" />
-      {recentIds.length > 0 && <div className="recent-pharmacies" role="group" aria-label="Apotek terakhir"><span>Terakhir</span>{recentIds.map((id) => data.pharmacies.find((row) => row.id === id)).filter(Boolean).map((row) => <button type="button" className="secondary" key={row.id} aria-pressed={pharmacyId === row.id} onClick={() => setPharmacyId(row.id)}>{row.name}</button>)}</div>}
-      </div>
-      {pharmacy && <dl className="active-pharmacy-summary"><div><dt>{balance < 0 ? "Kredit pelanggan" : "Sisa tagihan"}</dt><dd>{money.format(Math.abs(balance))}</dd></div><div><dt>Stok tercatat</dt><dd>{numbers.format(stock)} unit</dd></div></dl>}
+    <section className="panel active-pharmacy">
+      <Lookup label="Apotek" value={pharmacyId} set={setPharmacyId} options={data.pharmacies} placeholder="Pilih apotek" wrapSelected />
+      {pharmacy && <dl className="active-pharmacy-summary"><div><dt>{balance < 0 ? "Kredit pelanggan" : "Sisa tagihan"}</dt><dd className={balance > 0 ? "has-debt" : undefined}>{money.format(Math.abs(balance))}</dd></div><div><dt>Stok tercatat</dt><dd>{numbers.format(stock)} unit</dd></div></dl>}
+      {recent.length > 0 && <div className="recent-pharmacies" role="group" aria-label="Apotek terakhir"><span>Terakhir</span>{recent.map((row) => <button type="button" className="secondary" key={row.id} onClick={() => {
+        setPharmacyId(row.id);
+        requestAnimationFrame(() => firstAction.current?.focus({ preventScroll: true }));
+      }}>{row.name}</button>)}</div>}
     </section>
-    {!pharmacy && <p className="form-hint">Pilih apotek untuk mulai.</p>}
-    <div className="daily-actions">
-      <button type="button" disabled={loading || !pharmacy} onClick={() => openQuick("Deliveries", pharmacyId)}><Truck /><span><strong>Catat pengiriman</strong></span><ArrowRight /></button>
-      <button type="button" className="secondary" disabled={loading || !pharmacy} onClick={() => openQuick("Sales", pharmacyId)}><CircleDollarSign /><span><strong>Catat penjualan</strong></span><ArrowRight /></button>
-      <button type="button" className="secondary" disabled={loading || !pharmacy} onClick={() => openQuick("Payments", pharmacyId)}><WalletCards /><span><strong>Catat pembayaran</strong></span><ArrowRight /></button>
+    <div className="daily-actions" role="group" aria-label="Catat transaksi">
+      <button type="button" ref={firstAction} disabled={loading || !pharmacy} onClick={() => openQuick("Deliveries", pharmacyId)}>
+        <span className="daily-action-icon tone-delivery" aria-hidden="true"><Truck aria-hidden="true" /></span>
+        <span className="daily-action-copy"><span>Catat pengiriman</span><small>Kirim stok baru ke apotek</small></span>
+        <ChevronRight aria-hidden="true" />
+      </button>
+      <button type="button" disabled={loading || !pharmacy} onClick={() => openQuick("Sales", pharmacyId)}>
+        <span className="daily-action-icon tone-sales" aria-hidden="true"><CircleDollarSign aria-hidden="true" /></span>
+        <span className="daily-action-copy"><span>Catat penjualan</span><small>Laporan unit terjual</small></span>
+        <ChevronRight aria-hidden="true" />
+      </button>
+      <button type="button" disabled={loading || !pharmacy} onClick={() => openQuick("Payments", pharmacyId)}>
+        <span className="daily-action-icon tone-payment" aria-hidden="true"><Wallet aria-hidden="true" /></span>
+        <span className="daily-action-copy"><span>Catat pembayaran</span><small>Terima setoran tagihan</small></span>
+        <ChevronRight aria-hidden="true" />
+      </button>
     </div>
-    <div className="daily-secondary"><button type="button" className="secondary" disabled={!pharmacy} onClick={() => openPharmacy(pharmacyId)}><Building2 />Riwayat apotek</button><button type="button" className="secondary" onClick={() => navigate("Collections")}><WalletCards />Tagihan</button><button type="button" className="secondary" onClick={() => navigate("Inventory")}><Package />Stok</button></div>
-    <details className="daily-help"><summary>Bantuan</summary><ol><li>Apotek terakhir diingat di HP ini.</li><li>Periksa apotek dan jumlah sebelum menyimpan.</li><li>Tunggu tanda “Tersimpan di server”.</li><li>Catatan di Antrean belum masuk laporan. Tidak perlu dicatat ulang.</li></ol></details>
+    <div className="daily-secondary">
+      <button type="button" className="secondary daily-secondary-chip" disabled={!pharmacy} onClick={() => openPharmacy(pharmacyId)}><History aria-hidden="true" /><span>Riwayat apotek</span></button>
+      <button type="button" className="secondary daily-secondary-chip" onClick={() => navigate("Collections")}><HandCoins aria-hidden="true" /><span>Tagihan</span></button>
+      <button type="button" className="secondary daily-secondary-chip" onClick={() => navigate("Inventory")}><Layers aria-hidden="true" /><span>Stok</span></button>
+    </div>
   </section>;
 }
 
@@ -37,10 +132,10 @@ export function SaveConfirmation({ notice, data, canEdit, onEdit, onClose }) {
   const receiptLines = receipt?.lines.length > 0 && <ul className="receipt-products">{receipt.lines.map((line, index) => <li key={index}><span>{line.product}{!delivery && ` · ${numbers.format(line.quantity)} unit`}</span><b>{delivery ? `${numbers.format(line.quantity)} unit` : money.format(line.amount)}</b></li>)}</ul>;
   const savedAt = receipt?.savedAt && new Date(receipt.savedAt);
   const time = savedAt && Number.isFinite(savedAt.getTime()) ? new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(savedAt) : "";
-  return <section className={`save-confirmation ${notice.state}`} role="status"><div>
+  return <section className={`save-confirmation ${notice.state}`} role="status" aria-live="polite"><div>
     <strong>{notice.state === "saved" ? "Tersimpan di server" : "Menunggu dikirim"}</strong>
     {receipt ? <><span>{delivery ? "Pengiriman" : receipt.kind === "sale" ? "Penjualan" : "Pembayaran"} · {receipt.pharmacy}</span><b className="receipt-amount">{delivery ? `${numbers.format(receipt.units)} unit dikirim` : money.format(receipt.amount)}</b>{time && <time dateTime={receipt.savedAt}>{time} WIB</time>}{delivery && receiptLines}
-      <details className="receipt-details"><summary>Lihat catatan</summary><dl><div><dt>Kode</dt><dd>{receipt.code}</dd></div><div><dt>Tanggal transaksi</dt><dd>{receipt.date}</dd></div></dl>{!delivery && receiptLines}{receipt.notes && <p>{receipt.notes}</p>}{canEdit && <button type="button" className="secondary" onClick={() => onEdit(receipt)}>Perbaiki catatan</button>}</details>
+      <details className="receipt-details"><summary>Lihat catatan</summary><dl><div><dt>Kode</dt><dd>{receipt.code}</dd></div><div><dt>Tanggal transaksi</dt><dd>{formatDisplayDate(receipt.date)}</dd></div></dl>{!delivery && receiptLines}{receipt.notes && <p>{receipt.notes}</p>}{canEdit && <button type="button" className="secondary" onClick={() => onEdit(receipt)}>Perbaiki catatan</button>}</details>
     </> : <><span>{notice.text}</span>{notice.pharmacyId && <span>{data.pharmacies.find((row) => row.id === notice.pharmacyId)?.name}</span>}</>}
   </div><button type="button" className="secondary" onClick={onClose} aria-label="Tutup status penyimpanan">Tutup</button></section>;
 }
@@ -51,18 +146,18 @@ export function OwnerControls({ data, businessId, run, ui, fresh = true, openPha
   const lots = useMemo(() => lotStockRows(data), [data]);
   const nearExpiry = lots.filter((row) => row.days != null && row.days <= 90);
   const unknownUnits = lots.filter((row) => row.days == null).reduce((sum, row) => sum + row.remaining, 0);
-  return <section className="business-controls"><h3>Kontrol usaha</h3><p className="muted">Pemeriksaan khusus pemilik. Pemeriksaan tidak mengubah transaksi atau memperbaiki stok secara otomatis.</p>
+  return <section className="business-controls">
     {!fresh && <p className="dashboard-scope-note">Hubungkan internet dan perbarui data sebelum mencatat pemeriksaan atau review bulanan.</p>}
-    <details className="panel control-disclosure"><summary>Periksa stok <span>{numbers.format(reconciliation.issues.length)} catatan perlu ditinjau</span></summary>
-      <p>Bandingkan stok tercatat dengan hasil hitung fisik di apotek. {numbers.format(reconciliation.unchecked)} posisi stok berisi barang belum memiliki hasil hitung fisik.</p>
-      <Table headers={["Apotek", "Produk", "Tanggal", "Pemeriksaan", "Selisih / terendah (unit)"]} rows={reconciliation.issues} render={(row) => [<button type="button" className="text-link" onClick={() => openPharmacy(row.pharmacy_id)}>{row.pharmacy}</button>, row.product, row.date, row.message, numbers.format(row.variance)]} />
+    <details className="panel control-disclosure"><summary><strong>Periksa stok</strong><span>{numbers.format(reconciliation.issues.length)} perlu ditinjau</span></summary>
+      <p>{numbers.format(reconciliation.unchecked)} posisi stok belum dihitung secara fisik.</p>
+      <Table headers={["Apotek", "Produk", "Tanggal", "Pemeriksaan", "Selisih / terendah (unit)"]} rows={reconciliation.issues} render={(row) => [<button type="button" className="text-link" onClick={() => openPharmacy(row.pharmacy_id)}>{row.pharmacy}</button>, row.product, formatDisplayDate(row.date), row.message, numbers.format(row.variance)]} />
       <StockCountForm data={data} businessId={businessId} run={run} ui={ui} fresh={fresh} />
     </details>
-    <details className="panel control-disclosure"><summary>Review bulanan <span>Periksa biaya dan keuntungan</span></summary><MonthlyReview data={data} businessId={businessId} run={run} ui={ui} fresh={fresh} /></details>
-    <details className="panel control-disclosure"><summary>Batch dan kedaluwarsa <span>{numbers.format(nearExpiry.length)} batch dalam 90 hari / lewat tanggal</span></summary>
-      <p>Isi nomor batch dan tanggal kedaluwarsa pada pengiriman. Sisa per batch adalah alokasi perkiraan FEFO: tanggal paling cepat dialokasikan lebih dahulu. Cocokkan dengan barang fisik; laporan penjualan belum memilih batch fisik.</p>
-      <p className="dashboard-scope-note">{numbers.format(unknownUnits)} unit belum memiliki tanggal kedaluwarsa. Barang tanpa tanggal tidak dianggap aman atau belum kedaluwarsa.</p>
-      <Table headers={["Apotek", "Produk", "Batch", "Kedaluwarsa", "Sisa perkiraan (unit)", "Perhatian"]} rows={lots} render={(row) => [<button type="button" className="text-link" onClick={() => openPharmacy(row.pharmacy_id)}>{data.pharmacies.find((item) => item.id === row.pharmacy_id)?.name || "—"}</button>, productName(data, row.product_id), row.lot_number || "Belum dicatat", row.expires_on || "Belum dicatat", row.remaining, row.status]} />
+    <details className="panel control-disclosure"><summary><strong>Review bulanan</strong></summary><MonthlyReview data={data} businessId={businessId} run={run} ui={ui} fresh={fresh} /></details>
+    <details className="panel control-disclosure"><summary><strong>Batch dan kedaluwarsa</strong><span>{numbers.format(nearExpiry.length)} batch dalam 90 hari atau kedaluwarsa</span></summary>
+      <p>Perkiraan sisa stok memakai tanggal kedaluwarsa terdekat lebih dulu. Cocokkan dengan stok fisik.</p>
+      {unknownUnits > 0 && <p className="dashboard-scope-note">{numbers.format(unknownUnits)} unit belum memiliki tanggal kedaluwarsa.</p>}
+      <Table headers={["Apotek", "Produk", "Batch", "Kedaluwarsa", "Sisa perkiraan (unit)", "Perhatian"]} rows={lots} render={(row) => [<button type="button" className="text-link" onClick={() => openPharmacy(row.pharmacy_id)}>{data.pharmacies.find((item) => item.id === row.pharmacy_id)?.name || "—"}</button>, productName(data, row.product_id), row.lot_number || "Belum dicatat", row.expires_on ? formatDisplayDate(row.expires_on) : "Belum dicatat", row.remaining, row.status]} />
     </details>
   </section>;
 }
@@ -104,9 +199,8 @@ function MonthlyReview({ data, businessId, run, ui, fresh }) {
       const result = await run(() => saveBusinessCheck("monthly_review", { ...form, month, source_hash: hash, checks, summary: totals }, businessId), "Review bulanan tersimpan.");
       if (result.ok) { reset(); setChecks({ costs: false, expenses: false, stock: false }); } return result;
     }}>
-      <div className="wide review-checks">{[["costs", "Harga beli, HPP, dan harga nol sudah diperiksa"], ["expenses", "Seluruh pengeluaran sudah dicatat, atau nihil biaya sudah dikonfirmasi"], ["stock", "Stok dan catatan perbedaan sudah ditinjau"]].map(([key, label]) => <label key={key}><input type="checkbox" checked={checks[key]} onChange={(event) => setChecks({ ...checks, [key]: event.target.checked })} required />{label}</label>)}</div>
+      <div className="wide review-checks">{[["costs", "Harga beli, HPP, dan harga nol sudah diperiksa"], ["expenses", "Seluruh pengeluaran sudah dicatat, atau nihil biaya sudah dikonfirmasi"], ["stock", "Stok dan catatan perbedaan sudah ditinjau"]].map(([key, label]) => <label key={key}><input type="checkbox" name={`review-${key}`} checked={checks[key]} onChange={(event) => setChecks({ ...checks, [key]: event.target.checked })} required />{label}</label>)}</div>
       <Field label="Catatan review / penjelasan perbedaan" value={form.notes} set={(notes) => setForm({ ...form, notes })} required={quality.costsToCheck.length > 0 || quality.stock.issues.length > 0} wide textarea />
-      <p className="form-hint wide">Review mencatat pemeriksaan pemilik. Transaksi tetap dapat diperbaiki; perubahan sumber mengharuskan review ulang.</p>
       {quality.ongoing ? <p className="wide">Bulan ini belum selesai. Pilih bulan sebelumnya.</p> : fresh && hash ? <Actions actionLabel="Tandai sudah direview" /> : <p className="wide">Tunggu sumber selesai diperiksa dan perbarui koneksi.</p>}
     </FormGrid>
   </>;
@@ -118,21 +212,23 @@ export function CollectionsPage({ data, businessId, run, ui, openQuick, business
   const rows = useMemo(() => collectionRows(data), [data]);
   const statement = useMemo(() => selected ? pharmacyStatement(data, selected) : null, [data, selected]);
   const followup = data.pharmacyFollowups?.find((row) => row.pharmacy_id === selected);
-  return <section className="collections-page"><h3>Tagihan dan tindak lanjut</h3><p>Pilih apotek untuk mencatat pembayaran, menjadwalkan kontak berikutnya, atau mencetak ringkasan tagihan.</p>
-    <Lookup label="Cari apotek" value={selected} set={setSelected} options={data.pharmacies} placeholder="Nama atau kode apotek" />
+  return <section className="collections-page">
+    <div className="crud-toolbar collections-toolbar">
+      <div className="filters"><Lookup label="Cari apotek" value={selected} set={setSelected} options={data.pharmacies} placeholder="Nama atau kode apotek" /></div>
+      {statement?.pharmacy && <button type="button" onClick={() => openQuick("Payments", selected)}>Catat pembayaran</button>}
+    </div>
     {statement?.pharmacy && <>
-      <div className="workspace-actions"><button type="button" onClick={() => openQuick("Payments", selected)}>Catat pembayaran {statement.pharmacy.name}</button></div>
       <FollowupForm key={selected + (followup?.updated_at || "")} pharmacyId={selected} followup={followup} businessId={businessId} run={run} ui={ui} fresh={fresh} />
       <PharmacyStatement statement={statement} businessName={businessName} ui={ui} />
     </>}
-    <Table headers={["Apotek", "Tagihan (Rp)", "Kredit (Rp)", "Hubungi lagi", "Jatuh tempo disepakati", "Tindakan"]} rows={rows} render={(row) => [row.pharmacy, money.format(row.outstanding), money.format(row.credit), row.followup?.next_followup || "Belum dijadwalkan", row.followup?.due_date || "Belum disepakati", <button type="button" className="secondary" onClick={() => setSelected(row.pharmacy_id)} aria-label={`Buka tagihan ${row.pharmacy}`}>{row.followupDue ? "Perlu dihubungi" : "Lihat rincian"}</button>]} />
+    <Table className="collections-table" headers={["Apotek", "Tagihan (Rp)", "Kredit (Rp)", "Hubungi lagi", "Jatuh tempo disepakati", "Tindakan"]} rows={rows} render={(row) => [row.pharmacy, money.format(row.outstanding), money.format(row.credit), row.followup?.next_followup ? formatDisplayDate(row.followup.next_followup) : "Belum dijadwalkan", row.followup?.due_date ? formatDisplayDate(row.followup.due_date) : "Belum disepakati", <button type="button" className={row.followupDue ? "secondary collection-due" : "secondary"} onClick={() => setSelected(row.pharmacy_id)} aria-label={`Buka tagihan ${row.pharmacy}`}>{row.followupDue ? "Perlu dihubungi" : "Lihat rincian"}</button>]} />
   </section>;
 }
 
 function FollowupForm({ pharmacyId, followup, businessId, run, ui, fresh }) {
   const { Field, FormGrid, Actions, useFormDraft, newRequestId } = ui;
   const [form, setForm, reset] = useFormDraft("followup", () => ({ request_id: newRequestId(), pharmacy_id: pharmacyId, next_followup: followup?.next_followup || "", due_date: followup?.due_date || "", notes: followup?.notes || "" }), pharmacyId);
-  return <details className="panel control-disclosure"><summary>Jadwal penagihan dan catatan</summary><FormGrid onSubmit={async () => { if (!fresh) return { ok: false, error: new Error("Perbarui koneksi sebelum menyimpan jadwal.") }; const result = await run(() => saveBusinessCheck("followup", form, businessId), "Jadwal tindak lanjut tersimpan."); if (result.ok) reset(); return result; }}>
+  return <details className="panel control-disclosure"><summary><strong>Jadwal penagihan dan catatan</strong></summary><FormGrid onSubmit={async () => { if (!fresh) return { ok: false, error: new Error("Perbarui koneksi sebelum menyimpan jadwal.") }; const result = await run(() => saveBusinessCheck("followup", form, businessId), "Jadwal tindak lanjut tersimpan."); if (result.ok) reset(); return result; }}>
     <Field label="Hubungi lagi tanggal" type="date" value={form.next_followup} set={(next_followup) => setForm({ ...form, next_followup })} /><Field label="Jatuh tempo yang disepakati dengan apotek" type="date" value={form.due_date} set={(due_date) => setForm({ ...form, due_date })} hint="Isi hanya jika tanggalnya memang sudah disepakati." />
     <Field label="Catatan tindak lanjut" value={form.notes} set={(notes) => setForm({ ...form, notes })} wide textarea />{fresh ? <Actions actionLabel="Simpan jadwal" /> : <p className="wide">Perbarui koneksi untuk menyimpan jadwal.</p>}
   </FormGrid></details>;
@@ -149,9 +245,9 @@ function PharmacyStatement({ statement, businessName, ui }) {
     window.addEventListener("afterprint", cleanup, { once: true });
     try { window.print(); } catch (error) { cleanup(); throw error; }
   }
-  return <section id="pharmacy-statement" className="panel pharmacy-statement"><h3>{businessName} · Ringkasan tagihan</h3><h4>{statement.pharmacy.name}</h4><p>{statement.pharmacy.address || ""}<br />Sampai {statement.asOf}</p>
-    <p>Tagihan belum dibayar: <strong>{money.format(statement.outstanding)}</strong><br />Kredit / kelebihan pembayaran: <strong>{money.format(statement.credit)}</strong></p>
+  return <section id="pharmacy-statement" className="panel pharmacy-statement"><h3>{businessName} · Ringkasan tagihan</h3><h4>{statement.pharmacy.name}</h4><p>{statement.pharmacy.address || ""}<br />Sampai {formatDisplayDate(statement.asOf)}</p>
+    <dl className="statement-balances"><div><dt>Tagihan belum dibayar</dt><dd className={statement.outstanding > 0 ? "has-debt" : undefined}>{money.format(statement.outstanding)}</dd></div><div><dt>Kredit pelanggan</dt><dd>{money.format(statement.credit)}</dd></div></dl>
     <div className="workspace-actions statement-actions"><button type="button" onClick={print}>Cetak / simpan PDF</button><button type="button" className="secondary" onClick={download}>Unduh CSV</button></div>
-    <Table paginate={false} headers={["Tanggal", "Referensi", "Jenis", "Penjualan (Rp)", "Pembayaran (Rp)", "Saldo (Rp)"]} rows={statement.rows} render={(row) => [row.date, row.ref, row.type, money.format(row.debit), money.format(row.credit), money.format(row.balance)]} />
+    <Table paginate={false} headers={["Tanggal", "Referensi", "Jenis", "Penjualan (Rp)", "Pembayaran (Rp)", "Saldo (Rp)"]} rows={statement.rows} render={(row) => [formatDisplayDate(row.date), row.ref, row.type, money.format(row.debit), money.format(row.credit), money.format(row.balance)]} />
   </section>;
 }

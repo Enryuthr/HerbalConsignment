@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { transformSync } from "esbuild";
 import * as icons from "lucide-react";
-import { displayName } from "../src/locale.js";
+import { displayName, formatDisplayDate, shiftMonth } from "../src/locale.js";
 import * as reports from "../src/reports.js";
 import * as dailyWorkflow from "../src/dailyWorkflow.js";
 
@@ -22,7 +22,7 @@ const sessionStorage = {
   removeItem: (key) => stored.delete(key),
 };
 const ui = runInNewContext(transformSync(`${source.slice(source.indexOf("const THEME_KEY"), source.lastIndexOf("createRoot(document"))}\n({ ${names.join(", ")}, Field, Lines });`, { loader: "jsx" }).code, {
-  ...reports, ...icons, ...dailyWorkflow, Map, Set, displayName, sessionStorage, crypto: { randomUUID: () => `request-${++requestId}` },
+  ...reports, ...icons, ...dailyWorkflow, Map, Set, displayName, formatDisplayDate, shiftMonth, sessionStorage, crypto: { randomUUID: () => `request-${++requestId}` },
   confirm: (message) => { replacementPrompts.push(message); return replaceDeliveryDraft; },
   useId: () => "test-input",
   useRef: (value) => ({ current: value }),
@@ -215,15 +215,11 @@ assert.equal(button(render("Field", { ...quantityProps(), max: 0 }), "Tambah Jum
 let productRows = [{ product_id: "p", quantity_sold: 3, purchase_price: 10000, selling_price: 18000 }];
 const lineProps = () => ({ label: "Produk", rows: productRows, products: [{ id: "p", name: "Nama produk panjang yang harus terbaca lengkap" }, { id: "other", name: "Produk pengganti" }], qtyKey: "quantity_sold", set: (rows) => { productRows = rows; }, stock: new Map([["p", 8]]), stockLimit: () => 8 });
 let lineTree = render("Lines", lineProps());
-const picker = lineTree.children.find((child) => child?.props?.className === "line").children.find((child) => child?.tag === "details");
-assert.equal(picker.props.open, false, "A chosen product has a readable summary without an extra search input");
-assert.equal(picker.children[0].children[0].children[0].children[0], "Nama produk panjang yang harus terbaca lengkap");
-assert.match(picker.children[0].props["aria-label"], /Sisa stok 8 unit/);
-assert.equal(field(lineTree, "Produk").props.optionDetail({ id: "p" }), "Sisa stok 8 unit");
-assert.equal(field(lineTree, "Produk").props.optionDetail({ id: "other" }), "Sisa stok 0 unit");
-const invalidPicker = { open: false };
-picker.props.onInvalidCapture({ currentTarget: invalidPicker });
-assert.equal(invalidPicker.open, true, "A product error must reveal the chooser");
+const picker = field(lineTree, "Produk");
+assert.equal(picker.props.showLabel, false, "The chosen product is the list trigger");
+assert.equal(picker.props.triggerLabel, "Ganti produk Nama produk panjang yang harus terbaca lengkap, Sisa stok 8 unit");
+assert.equal(picker.props.optionDetail({ id: "p" }), "Sisa stok 8 unit");
+assert.equal(picker.props.optionDetail({ id: "other" }), "Sisa stok 0 unit");
 field(lineTree, "Produk").props.set("p");
 assert.equal(productRows[0].selling_price, 18000, "Opening or reselecting a product keeps its recorded price");
 field(render("Lines", lineProps()), "Produk").props.set("other");
@@ -231,7 +227,8 @@ assert.equal(productRows[0].quantity_sold, 3, "Changing the product preserves th
 assert.equal(productRows[0].selling_price, undefined, "Changing the product discards the previous product's price snapshot");
 productRows = [{ product_id: "", quantity_sold: 1 }];
 lineTree = render("Lines", lineProps());
-assert.equal(lineTree.children.find((child) => child?.props?.className === "line").children[0].props.open, true, "New product rows immediately show the chooser");
+assert.equal(field(lineTree, "Produk").props.triggerLabel, undefined, "New product rows expose the search control directly");
+assert.equal(field(lineTree, "Produk").props.showLabel, true);
 
 stored.clear(); remount();
 const copyData = { ...data, deliveryBatches: [{ id: "copy-source", pharmacy_id: "a", code: "DB099", date: "2026-10-01", notes: "Historical note" }], deliveryItems: [{ batch_id: "copy-source", product_id: "p", quantity_sent: 6, purchase_price: 123, lot_number: "OLD-LOT", expires_on: "2026-10-02" }] };
@@ -262,6 +259,61 @@ assert.equal(states[0].value.request_id, copiedRequest, "A repeated draft retain
 assert.equal(field(copiedForm, "Produk").props.rows[0].quantity_sent, 6);
 remount();
 assert.equal(button(render("DeliveryForm", { ...copyProps, edit: copyData.deliveryBatches[0] }), "Ulangi pengiriman terakhir"), undefined, "Editing a recorded delivery cannot turn into copying a new one");
+
+for (const [name, kind, quantityKey] of [["DeliveryForm", "delivery", "quantity_sent"], ["SaleForm", "sale", "quantity_sold"], ["PaymentForm", "payment", null]]) {
+  stored.clear(); remount();
+  let pharmacy = "";
+  const props = () => ({ defaultPharmacyId: pharmacy, onChoosePharmacy: (id) => { pharmacy = id; } });
+  const tree = render(name, props());
+  if (quantityKey) field(tree, "Produk").props.set([{ product_id: "p", [quantityKey]: 3 }]);
+  else field(tree, "Pembayaran diterima (Rp)").props.set("97500");
+  const unassignedKey = `herbal_draft:v1:${scope}:${kind}:new`;
+  const draft = JSON.parse(stored.get(unassignedKey));
+  field(render(name, props()), "Apotek").props.set("a");
+  assert.equal(pharmacy, "a");
+  remount();
+  const restored = render(name, props());
+  assert.equal(field(restored, "Apotek").props.value, "a");
+  if (quantityKey) assert.equal(field(restored, "Produk").props.rows[0][quantityKey], 3);
+  else assert.equal(field(restored, "Pembayaran diterima (Rp)").props.value, "97500");
+  assert.equal(JSON.parse(stored.get(`${unassignedKey}:a`)).request_id, draft.request_id);
+  assert.equal(stored.has(unassignedKey), false);
+}
+
+stored.clear(); remount();
+const firstPayment = "Pembayaran diterima (Rp)";
+field(render("PaymentForm", { defaultPharmacyId: "a" }), firstPayment).props.set("50000");
+remount();
+let movedToOccupied = false;
+const unassigned = { onChoosePharmacy: () => { movedToOccupied = true; } };
+field(render("PaymentForm", unassigned), firstPayment).props.set("97500");
+field(render("PaymentForm", unassigned), "Apotek").props.set("a");
+assert.equal(movedToOccupied, false, "An existing named draft must never be overwritten");
+assert.equal(field(render("PaymentForm", unassigned), firstPayment).props.value, "97500");
+await render("PaymentForm", { defaultPharmacyId: "a", onSave: async () => ({ ok: true }) }).props.onSubmit();
+remount();
+assert.equal(field(render("PaymentForm"), firstPayment).props.value, "97500", "Saving a separate draft cannot remove the unassigned one");
+
+stored.clear(); remount();
+const normalSale = { defaultPharmacyId: "a" };
+const repairSale = { ...normalSale, repair: { form: { request_id: "queued-sale", code: "", date: "2026-11-02", pharmacy_id: "a", notes: "Antrean lama", items: [{ product_id: "p", quantity_sold: 2 }] } } };
+field(render("SaleForm", normalSale), "Catatan").props.set("Draf baru");
+assert.equal(field(render("SaleForm", repairSale), "Catatan").props.value, "Antrean lama");
+field(render("SaleForm", repairSale), "Catatan").props.set("Perbaikan");
+remount();
+assert.equal(field(render("SaleForm", repairSale), "Catatan").props.value, "Perbaikan");
+await render("SaleForm", { ...repairSale, onSave: async () => ({ ok: true }) }).props.onSubmit();
+remount();
+assert.equal(field(render("SaleForm", normalSale), "Catatan").props.value, "Draf baru");
+
+stored.clear(); remount();
+const datedSale = { data: copyData, defaultPharmacyId: "a" };
+const sale = render("SaleForm", datedSale);
+field(sale, "Produk").props.set([{ product_id: "p", quantity_sold: 1 }]);
+field(render("SaleForm", datedSale), "Tanggal").props.set("2026-09-30");
+const beforeDelivery = field(render("SaleForm", datedSale), "Produk").props;
+assert.equal(beforeDelivery.stock.get("p") || 0, 0);
+assert.equal(beforeDelivery.stockLimit(beforeDelivery.rows[0], 0), 0);
 
 for (const key of stored.keys()) stored.set(key, "{broken JSON");
 remount();

@@ -10,20 +10,47 @@ export function createAppNavigation(browser) {
     browser.history[method]({ ...browser.history.state, herbalNavigation: level }, "", `${browser.location.pathname}${browser.location.search}#${route}`);
   }
   const initial = read();
-  if (!["home", "page"].includes(browser.history.state?.herbalNavigation)) {
+  const initialLevel = browser.history.state?.herbalNavigation;
+  const basePage = new URLSearchParams(initial);
+  basePage.delete("pharmacy");
+  if (!["home", "page", "pharmacy"].includes(initialLevel)) {
     write("replaceState", "home", new URLSearchParams(HOME));
-    if (initial.toString() !== HOME) write("pushState", "page", initial);
+    if (basePage.toString() !== HOME) write("pushState", "page", basePage);
+  } else if (initial.get("pharmacy") && initialLevel !== "pharmacy") {
+    write("replaceState", initialLevel, basePage);
+  }
+  if (initial.get("pharmacy") && initialLevel !== "pharmacy") write("pushState", "pharmacy", initial);
+
+  let nextPage = null;
+  function go(route) {
+    const level = browser.history.state?.herbalNavigation || "home";
+    if (route.get("pharmacy")) {
+      write(level === "pharmacy" ? "replaceState" : "pushState", "pharmacy", route);
+    } else if (level === "pharmacy") {
+      // Remove the detail entry before changing pages, so it never becomes an extra Back step.
+      const closing = nextPage !== null;
+      nextPage = route;
+      if (!closing) browser.history.back();
+      return false;
+    } else {
+      const method = level === "home" && route.toString() !== HOME ? "pushState" : "replaceState";
+      write(method, method === "pushState" ? "page" : level, route);
+    }
+    return true;
   }
   return {
     read,
+    go,
     openDialog() {
       if (browser.history.state?.herbalNavigation === "home") write("pushState", "page", read());
     },
-    go(route) {
-      const level = browser.history.state?.herbalNavigation || "home";
-      // Keep one secondary-page entry so Back always leads to Mulai.
-      const method = level === "home" && route.toString() !== HOME ? "pushState" : "replaceState";
-      write(method, method === "pushState" ? "page" : level, route);
+    onPopState() {
+      if (nextPage) {
+        const route = nextPage;
+        nextPage = null;
+        go(route);
+      }
+      return read();
     },
   };
 }
