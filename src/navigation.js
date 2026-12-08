@@ -55,6 +55,23 @@ export function createAppNavigation(browser) {
   };
 }
 
+export const LEGACY_TAB_ALIASES = {
+  Reports: { tab: "Dashboard", subtab: "reports" },
+  Returns: { tab: "Inventory", subtab: "returns" },
+  Movements: { tab: "Inventory", subtab: "movements" },
+  Pharmacies: { tab: "Collections", subtab: "pharmacies" },
+  Expenses: { tab: "Finance", subtab: "expenses" },
+  SupplierPayments: { tab: "Finance", subtab: "supplier_payments" },
+  Controls: { tab: "Finance", subtab: "review" },
+  Audit: { tab: "Team", subtab: "audit" },
+};
+
+export function resolveTabRoute(page) {
+  const name = String(page || "").trim() || "Start";
+  if (Object.hasOwn(LEGACY_TAB_ALIASES, name)) return { ...LEGACY_TAB_ALIASES[name] };
+  return { tab: name, subtab: "" };
+}
+
 export function returnToStart() {
   window.dispatchEvent(new Event("herbal-go-home"));
 }

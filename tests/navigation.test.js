@@ -1,15 +1,22 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createAppNavigation, returnToStart } from "../src/navigation.js";
+import { createAppNavigation, resolveTabRoute, returnToStart } from "../src/navigation.js";
 
 const source = readFileSync(new URL("../src/main.jsx", import.meta.url), "utf8");
 const styles = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
 const ownerTabs = JSON.parse(source.match(/const ownerTabs = (\[[^\n]+\]);/)[1]);
+const salespersonTabs = JSON.parse(source.match(/const salespersonTabs = (\[[^\n]+\]);/)[1]);
 const groupSource = source.slice(source.indexOf("const navGroups"), source.indexOf("const tabIcons"));
 const groupedTabs = [...groupSource.matchAll(/tabs: (\[[^\n]+\])/g)].flatMap((match) => JSON.parse(match[1]));
 
 assert.deepEqual(groupedTabs, ownerTabs);
-assert.deepEqual([...groupSource.matchAll(/label: "([^"]+)"/g)].map((match) => match[1]), ["Ringkasan", "Data utama", "Transaksi", "Finance", "Administrasi"]);
+assert.equal(ownerTabs.length, 10, "Owner navigation should consolidate to 10 clear workspaces");
+assert.equal(salespersonTabs.length, 6, "Staff navigation should expose 6 focused operational workspaces");
+assert.equal(salespersonTabs.includes("Movements"), false, "Staff must not see Movements with purchase prices");
+assert.deepEqual([...groupSource.matchAll(/label: "([^"]+)"/g)].map((match) => match[1]), ["Ringkasan", "Operasional", "Keuangan", "Administrasi"]);
+assert.deepEqual(resolveTabRoute("Reports"), { tab: "Dashboard", subtab: "reports" });
+assert.deepEqual(resolveTabRoute("Returns"), { tab: "Inventory", subtab: "returns" });
+assert.deepEqual(resolveTabRoute("Audit"), { tab: "Team", subtab: "audit" });
 assert.match(source, /group\.tabs\.filter\(\(tab\) => tabs\.includes\(tab\)\)/);
 assert.match(source, /title="Semua halaman" open={menuOpen}/);
 assert.deepEqual(JSON.parse(source.match(/const primaryTabs = (\[[^\n]+\]);/)[1]), ["Start", "Deliveries", "Sales", "Payments"], "Delivery, sales and payments are the primary daily tasks");

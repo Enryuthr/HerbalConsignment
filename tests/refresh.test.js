@@ -17,6 +17,7 @@ function session({ loaded = true, context = { business: { id: "business" }, role
   const contexts = [], contextRequests = [], contextRef = { current: context };
   const flags = { ready: loaded, role: context?.role || "", business: context?.business || null, accessRequired: false };
   const ui = { action: { tab: "Deliveries", key: 1 }, pharmacyId: "old-pharmacy", recentIds: ["old-pharmacy"], preferenceScope: "user:business", filters: { month: "2026-10", pharmacyId: "old-pharmacy", productId: "old-product" } };
+  ui.financeFilters = { month: "2026-10", pharmacyId: "old-pharmacy", startDate: "", endDate: "" };
   ui.reportFilters = { month: "", pharmacyId: "old-pharmacy", startDate: "2026-10-01", endDate: "2026-10-31" };
   const writeContexts = [], cleared = [];
   let currentData = initialData;
@@ -37,6 +38,7 @@ function session({ loaded = true, context = { business: { id: "business" }, role
     setBusiness: (value) => { flags.business = value; }, setRole: (value) => { roles.push(value); flags.role = value; }, setWriteContext: (...value) => writeContexts.push(value), setCachedAt: (value) => cacheDates.push(value), setDataReady: (value) => { flags.ready = value; },
     setAccessRequired: (value) => { flags.accessRequired = value; }, setPendingEntries: noop, setPendingError: noop, emptyData,
     setQuickAction: (value) => { ui.action = value; }, setQuickPharmacyId: (value) => { ui.pharmacyId = value; }, setRecentPharmacyIds: (value) => { ui.recentIds = value; }, setPharmacyPreferenceScope: (value) => { ui.preferenceScope = value; }, setFilters: (update) => { ui.filters = update(ui.filters); },
+    setFinanceFilters: (update) => { ui.financeFilters = update(ui.financeFilters); },
     setReportFilters: (update) => { ui.reportFilters = update(ui.reportFilters); },
     setMessage: (value) => { message = value; }, toast: (set, value) => set(value),
   });

@@ -80,12 +80,38 @@ export function pharmacyStatement(rawData, pharmacyId, asOf = today()) {
   return { pharmacy: data.pharmacies.find((row) => row.id === pharmacyId), rows, balance, outstanding: Math.max(0, balance), credit: Math.max(0, -balance), asOf };
 }
 
+function oldestUnpaidSaleDate(data, pharmacyId, asOf) {
+  const reports = new Map();
+  for (const row of sales(data).filter((item) => item.pharmacy_id === pharmacyId && item.date <= asOf)) {
+    const report = data.salesReports.find((item) => item.id === row.report_id);
+    const existing = reports.get(row.report_id) || { id: row.report_id, date: row.date, created_at: report?.created_at || "", debit: 0 };
+    existing.debit += saleOmzet(data, row);
+    reports.set(row.report_id, existing);
+  }
+  const ordered = [...reports.values()].sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.created_at).localeCompare(String(b.created_at)) || String(a.id).localeCompare(String(b.id)));
+  let remainingPaid = data.payments.filter((item) => item.pharmacy_id === pharmacyId && item.date <= asOf).reduce((sum, item) => sum + Number(item.amount_paid || 0), 0);
+  for (const entry of ordered) {
+    if (remainingPaid >= entry.debit) {
+      remainingPaid -= entry.debit;
+      continue;
+    }
+    return entry.date;
+  }
+  return "";
+}
+
 export function collectionRows(rawData, asOf = today()) {
   const data = normalizeData(rawData);
+  const asOfMs = Date.parse(`${asOf}T00:00:00Z`);
   return balanceReportRows(data, { endDate: asOf }, false).map((row) => {
     const followup = (data.pharmacyFollowups || []).find((item) => item.pharmacy_id === row.pharmacy_id);
-    return { ...row, followup, outstanding: Math.max(0, row.balance), credit: Math.max(0, -row.balance), followupDue: row.balance > 0 && Boolean(followup?.next_followup && followup.next_followup <= asOf), agreedDue: row.balance > 0 && Boolean(followup?.due_date && followup.due_date <= asOf) };
-  }).sort((a, b) => Number(b.followupDue) - Number(a.followupDue) || b.outstanding - a.outstanding || a.pharmacy.localeCompare(b.pharmacy));
+    const outstanding = Math.max(0, row.balance);
+    const oldestUnpaidDate = outstanding > 0 ? oldestUnpaidSaleDate(data, row.pharmacy_id, asOf) : "";
+    const agingDays = oldestUnpaidDate && Number.isFinite(asOfMs) ? Math.max(0, Math.round((asOfMs - Date.parse(`${oldestUnpaidDate}T00:00:00Z`)) / 86400000)) : null;
+    const followupDue = row.balance > 0 && Boolean(followup?.next_followup && followup.next_followup <= asOf);
+    const agreedDue = row.balance > 0 && Boolean(followup?.due_date && followup.due_date <= asOf);
+    return { ...row, followup, outstanding, credit: Math.max(0, -row.balance), followupDue, agreedDue, oldestUnpaidDate, agingDays };
+  }).sort((a, b) => Number(b.agreedDue || b.followupDue) - Number(a.agreedDue || a.followupDue) || b.outstanding - a.outstanding || (b.agingDays ?? -1) - (a.agingDays ?? -1) || a.pharmacy.localeCompare(b.pharmacy));
 }
 
 // Aggregate sales do not identify physical lots; these are expected FEFO balances, checked by stock counts.

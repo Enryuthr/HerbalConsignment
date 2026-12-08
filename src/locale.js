@@ -1,23 +1,30 @@
 // Translate stored codes only when displaying them; never change saved values.
 const displayLabels = {
-  Start: "Mulai", Collections: "Tagihan & tindak lanjut", Controls: "Kontrol usaha",
+  Start: "Mulai", Collections: "Apotek & Tagihan", Controls: "Kontrol usaha",
   stock_count: "hitung fisik", monthly_review: "review bulanan", followup: "tindak lanjut",
   Dashboard: "Ringkasan", Products: "Produk", Pharmacies: "Apotek", Inventory: "Stok",
   Movements: "Mutasi stok", Deliveries: "Pengiriman", Sales: "Penjualan", Returns: "Retur",
   Payments: "Pembayaran pelanggan", SupplierPayments: "Pembayaran pemasok", Expenses: "Pengeluaran", Finance: "Keuangan", Reports: "Laporan",
-  Team: "Tim", Audit: "Riwayat aktivitas", Stock: "Stok",
+  Team: "Tim & Aktivitas", Audit: "Riwayat aktivitas", Stock: "Stok",
   Delivery: "Pengiriman", Sale: "Penjualan", Return: "Retur", Expense: "Pengeluaran",
   "Payment in": "Pembayaran pelanggan", "Supplier payment": "Pembayaran pemasok", "Stock capital": "Stok dikirim (harga beli)",
   Gasoline: "Bahan bakar", Hospitality: "Jamuan", "Food & Drink": "Makanan & minuman",
+  Shipping: "Ekspedisi & ongkir", Packaging: "Kemasan & cetak", Operations: "Operasional lainnya",
   owner: "Pemilik", salesperson: "Staf penjualan", damaged: "Rusak", expired: "Kedaluwarsa",
   create: "Tambah", update: "Ubah", delete: "Hapus", void: "Batalkan",
   product: "produk", pharmacy: "apotek", delivery: "pengiriman", sale: "penjualan",
   "sale item": "rincian penjualan", "inventory return": "retur stok", payment: "pembayaran",
   expense: "pengeluaran", "supplier payment": "pembayaran pemasok", invite: "undangan", record: "catatan",
-  date: "Tanggal", name: "Nama", pharmacy_id: "ID apotek", product_id: "ID produk",
+  date: "Tanggal", name: "Nama", pharmacy_id: "Apotek", product_id: "Produk",
   report_id: "ID laporan", quantity_sold: "Jumlah terjual", quantity_returned: "Jumlah retur",
+  quantity: "Jumlah (unit)", quantity_counted: "Jumlah fisik",
   amount_paid: "Pembayaran diterima", category: "Kategori", amount: "Jumlah (Rp)",
+  purchase_price: "Harga beli", selling_price: "Harga jual",
   lines: "Jumlah jenis produk", reason: "Alasan", display_name: "Nama pengguna", role: "Peran",
+  business: "usaha", supplier: "Pemasok", supplier_name: "Pemasok",
+  code: "Kode", notes: "Catatan", reference: "Referensi", month: "Bulan",
+  next_followup: "Hubungi lagi", due_date: "Jatuh tempo",
+  address: "Alamat", contact_person: "Kontak", phone_number: "Telepon",
 };
 
 const shortDateFormatter = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });

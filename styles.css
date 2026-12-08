@@ -1,4 +1,4 @@
-/* FIFA Herbal — Botanical Ledger Design System (v2026-12-07.3 · WCAG 2.1 AA Verified) */
+/* FIFA Herbal — Botanical Ledger Design System (v2026-12-08.1 · WCAG 2.1 AA Verified) */
 :root {
   color-scheme: light;
   --font-display: "Fraunces Variable", Georgia, "Times New Roman", serif;
@@ -127,12 +127,62 @@ button svg { width: 18px; height: 18px; flex: 0 0 auto; stroke-width: 1.75; }
 [data-theme="dark"] .danger-solid { color: #260d0b; }
 .danger-solid:hover:not(:disabled) { background: color-mix(in srgb, var(--brand) 88%, var(--ink)); }
 .icon-button { width: 44px; padding: 8px; flex: 0 0 auto; }
+.button-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 9px 15px;
+  border-radius: var(--control-radius);
+  border: 1px solid transparent;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 600;
+  line-height: 1.25;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+.button-link:hover { background: var(--primary-dark); }
+.button-link.secondary { color: var(--ink); background: var(--surface); border-color: var(--line-strong); }
+.button-link.secondary:hover { background: var(--surface-soft); border-color: var(--primary); }
+.button-link svg { width: 18px; height: 18px; flex: 0 0 auto; stroke-width: 1.75; }
+
+/* Consolidated Workspace Sub-tabs */
+.workspace-subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 16px;
+  padding: 5px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.workspace-subtabs button {
+  min-height: 38px;
+  padding: 7px 14px;
+  background: transparent;
+  color: var(--muted);
+  border-color: transparent;
+  font-size: 13px;
+  font-weight: 500;
+}
+.workspace-subtabs button:hover:not(:disabled) { background: color-mix(in srgb, var(--surface) 65%, transparent); color: var(--ink); border-color: transparent; }
+.workspace-subtabs button[aria-pressed="true"], .workspace-subtabs button[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--surface);
+  color: var(--primary);
+  border-color: var(--line);
+  font-weight: 600;
+  box-shadow: var(--shadow-card);
+}
 
 input, select, textarea {
   width: 100%; min-width: 0; min-height: 44px;
   padding: 9px 12px; border: 1px solid var(--line-strong); border-radius: var(--control-radius);
   background: var(--surface); color: var(--ink);
-  transition: border-color 150ms ease, background-color 150ms ease;
+  transition: border-color 150ms ease;
 }
 input:hover:not(:disabled), select:hover:not(:disabled), textarea:hover:not(:disabled) { border-color: var(--primary); }
 input::placeholder, textarea::placeholder { color: var(--muted); opacity: 0.85; }
@@ -445,9 +495,6 @@ details[open] > :is(.dashboard-chart-summary, .control-disclosure > summary, .tr
 .metric-detail strong { margin-top: 4px; font-size: 14px; white-space: normal; overflow-wrap: break-word; }
 .metric-detail.tone-red strong { color: var(--brand); }
 .metric-detail.tone-amber strong { color: var(--amber); }
-.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 20px; }
-.cards .metric { padding: 14px; }
-.cards .metric strong { font-size: 20px; }
 
 .ledger-totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 24px; margin-bottom: 16px; padding: 18px 22px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-card); }
 .report-totals { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -554,7 +601,11 @@ tbody tr:is(:hover, :focus-within) td { background: color-mix(in srgb, var(--sur
 
 /* Form Grid & Product Lines */
 .form-grid, .form-grid fieldset { display: grid; gap: 16px; min-width: 0; }
-.form-grid fieldset { grid-template-columns: repeat(2, minmax(0, 1fr)); border: 0; padding: 0; margin: 0; }
+.form-grid fieldset { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; border: 0; padding: 0; margin: 0; }
+.sale-mode-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; padding: 4px; background: var(--surface-soft); border: 1px solid var(--line); border-radius: var(--control-radius); }
+.sale-mode-switch button { padding: 6px 12px; background: transparent; color: var(--muted); border-color: transparent; font-weight: 500; }
+.sale-mode-switch button:hover:not(:disabled) { background: color-mix(in srgb, var(--surface) 65%, transparent); color: var(--ink); border-color: transparent; }
+.sale-mode-switch button[aria-pressed="true"], .sale-mode-switch button[aria-pressed="true"]:hover:not(:disabled) { background: var(--surface); color: var(--primary); border-color: var(--line); font-weight: 600; box-shadow: var(--shadow-card); }
 .form-hint { margin: 0; font-size: 12px; }
 .wide { grid-column: 1 / -1; }
 .form-actions { justify-content: flex-end; align-items: stretch; padding-top: 16px; border-top: 1px solid var(--line); }
@@ -691,6 +742,34 @@ tbody tr:is(:hover, :focus-within) td { background: color-mix(in srgb, var(--sur
 .active-pharmacy-summary dt { color: var(--muted); font-size: 12px; font-weight: 500; }
 .active-pharmacy-summary dd { margin: 4px 0 0; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap; }
 .active-pharmacy-summary dd.has-debt { color: var(--amber); }
+.pending-inline-badge { color: var(--amber); font-size: 11.5px; font-weight: 600; }
+.active-pharmacy-stock { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.active-pharmacy-stock-label { color: var(--muted); font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.active-pharmacy-stock-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sku-pill { display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px; border-radius: 999px; background: var(--surface-soft); border: 1px solid var(--line); color: var(--ink); font-size: 12.5px; max-width: 100%; }
+.sku-pill > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; }
+.sku-pill > b { color: var(--primary); font-weight: 700; white-space: nowrap; }
+.sku-pill.low { background: var(--amber-soft); border-color: color-mix(in srgb, var(--amber) 35%, var(--line)); }
+.sku-pill.low > b { color: var(--amber); }
+.sku-more { min-height: 32px; padding: 2px 6px; font-size: 12.5px; }
+
+/* Onboarding & Calm Staff Access Card */
+.onboarding-card { grid-column: 1 / -1; margin: 0; border-top: 3px solid var(--primary); }
+.onboarding-head h3 { font-family: var(--font-display); font-variation-settings: "SOFT" 50; font-size: 20px; margin-bottom: 4px; }
+.onboarding-head p { margin-bottom: 14px; font-size: 13px; }
+.onboarding-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.onboarding-steps li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--surface-soft); }
+.onboarding-steps li.done { background: var(--primary-soft); border-color: color-mix(in srgb, var(--primary) 30%, var(--line)); }
+.onboarding-steps li > span { display: grid; gap: 2px; min-width: 0; }
+.onboarding-steps li small { color: var(--muted); font-size: 12.5px; }
+.welcome-access-card { border-top: 3px solid var(--primary); max-width: 620px; }
+.welcome-access-card h3 { font-family: var(--font-display); font-variation-settings: "SOFT" 50; font-size: 21px; margin-bottom: 6px; }
+.welcome-access-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0 12px; }
+.owner-setup-disclosure { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.owner-setup-disclosure > summary { display: flex; align-items: center; min-height: 44px; color: var(--muted); font-size: 13px; font-weight: 500; }
+.owner-setup-disclosure p { font-size: 13px; margin: 6px 0 10px; }
+.business-profile-card { border-top: 3px solid var(--primary); }
+.business-profile-card .form-actions { border-top: 0; padding-top: 4px; justify-content: flex-start; }
 
 .daily-actions { display: grid; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-card); overflow: hidden; }
 .daily-actions > button { min-height: 68px; padding: 14px 18px; gap: 14px; justify-content: start; border: 0; border-radius: 0; color: var(--ink); background: transparent; text-align: left; font-size: 15px; font-weight: 600; }
@@ -739,20 +818,33 @@ tbody tr:is(:hover, :focus-within) td { background: color-mix(in srgb, var(--sur
 .form-grid label { font-size: 13px; }
 .form-grid input:not([type="checkbox"]), .form-grid textarea, .form-grid select { min-height: 48px; font-size: 15px; }
 .form-grid button { min-height: 44px; font-size: 14px; }
-.selected-pharmacy { padding: 12px 14px; margin: 0; background: var(--surface-soft); border: 1px solid var(--line); border-radius: var(--control-radius); font-size: 15px; font-weight: 600; overflow-wrap: break-word; }
 .connection-banner, .save-confirmation { padding: 13px 16px; margin-bottom: 16px; border: 1px solid color-mix(in srgb, var(--amber) 40%, var(--line)); border-radius: var(--radius); background: var(--amber-soft); box-shadow: var(--shadow-card); }
 .connection-banner { display: grid; gap: 4px; }
 .connection-banner span { font-size: 13px; }
-.save-confirmation { display: flex; justify-content: space-between; align-items: center; gap: 12px; position: sticky; top: 8px; z-index: 35; }
+.save-confirmation { display: flex; justify-content: space-between; align-items: start; gap: 12px; position: sticky; top: 8px; z-index: 35; }
 .save-confirmation.saved { background: var(--surface); border-color: color-mix(in srgb, var(--primary) 42%, var(--line)); }
 .save-confirmation.saved .receipt-amount { color: var(--primary); }
 .save-confirmation > div { display: grid; gap: 4px; min-width: 0; }
 .save-confirmation strong { color: var(--muted); font-size: 13px; font-weight: 600; }
 .save-confirmation span { font-size: 14px; overflow-wrap: break-word; }
+.receipt-quick-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.receipt-quick-actions > :is(button, .button-link) { min-height: 38px; padding: 6px 12px; font-size: 13px; }
 .pending-panel ul { list-style: none; padding: 0; margin-bottom: 0; }
 .pending-panel li { display: flex; align-items: start; flex-wrap: wrap; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
 .pending-panel li > span { flex: 1; min-width: 160px; }
 .pending-panel small { display: block; margin-top: 6px; overflow-wrap: break-word; }
+.pending-item-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.review-drilldown { margin: 12px 0 16px; padding-inline: 14px; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--surface-soft); }
+.review-drilldown-body { display: grid; gap: 12px; padding-bottom: 12px; }
+.review-issue-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }
+.review-issue-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding-top: 6px; border-top: 1px solid var(--line); font-size: 13px; }
+.collection-pharmacy-cell { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.aging-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; background: var(--surface-soft); color: var(--muted); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.aging-badge.warm { background: var(--amber-soft); color: var(--amber); }
+.aging-badge.urgent { background: var(--brand-soft); color: var(--brand); }
+.contact-links { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.inline-contact-link { display: inline-flex; align-items: center; gap: 5px; color: var(--primary); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.inline-contact-link svg { width: 15px; height: 15px; flex: 0 0 auto; }
 .control-disclosure > summary strong { flex: 1; min-width: 0; font-weight: 600; }
 .control-disclosure > summary span { max-width: 50%; color: var(--muted); font-size: 12px; font-weight: 500; text-align: end; }
 .control-disclosure[open] > summary { margin-bottom: 12px; }
@@ -838,6 +930,10 @@ tbody tr:is(:hover, :focus-within) td { background: color-mix(in srgb, var(--sur
   body { font-size: 14px; }
   button, .icon-button, .theme-toggle { min-height: 44px; }
   .recent-pharmacies button, .daily-secondary-chip, .auth-secondary-actions > .secondary, .auth-show-password, .view-tabs button, .form-note button, .ranking-caption .text-link { min-height: 44px; }
+  .workspace-subtabs button, .sale-mode-switch button, .receipt-quick-actions > :is(button, .button-link), .sku-more { min-height: 44px; }
+  .save-confirmation { position: static; }
+  .workspace-subtabs { flex-wrap: wrap; }
+  .workspace-subtabs button { flex: 1 1 auto; text-align: center; }
   .icon-button { width: 44px; }
   input, select, textarea { font-size: 16px; min-height: 44px; }
   .content { padding-inline: 16px; }
@@ -867,14 +963,11 @@ tbody tr:is(:hover, :focus-within) td { background: color-mix(in srgb, var(--sur
   .metric { padding: 14px; }
   .metric-details { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .metric-detail strong { font-size: 14px; }
-  .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .cards .metric { padding: 12px; }
-  .cards .metric strong { font-size: 17px; }
   .toolbar-panel { padding: 0; }
   .section-head { flex-wrap: nowrap; align-items: center; gap: 12px; }
   .section-head > button { flex: 0 0 auto; }
   .section-head h3 { font-size: 14px; }
-  .insight-panel .section-head, .panel:has(.inline) > .section-head { align-items: stretch; flex-direction: column; }
+  .panel:has(.inline) > .section-head { align-items: stretch; flex-direction: column; }
   .filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 12px; }
   .filters > label, .filters > .lookup, .month-filter { width: 100%; max-width: none; }
   .report-toolbar .filters, .finance-toolbar .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -950,6 +1043,8 @@ tbody tr:is(:hover, :focus-within) td { background: color-mix(in srgb, var(--sur
   .collections-table td[data-label="Apotek"] { grid-column: 1 / -1; font-size: 15px; font-weight: 600; }
   .collections-table td[data-label="Apotek"]::before { display: none; }
   .collections-table td.numeric { font-weight: 700; }
+  .movements-table td:empty { display: none; }
+  .movements-table td[data-label="Apotek"] { grid-column: 1 / -1; font-weight: 600; }
 
   /* Full-Screen Mobile Dialogs */
   .form-grid fieldset { grid-template-columns: minmax(0, 1fr); }
@@ -1015,7 +1110,8 @@ tbody tr:is(:hover, :focus-within) td { background: color-mix(in srgb, var(--sur
   body.printing-statement * { visibility: hidden; }
   body.printing-statement #pharmacy-statement, body.printing-statement #pharmacy-statement * { visibility: visible; }
   body.printing-statement #pharmacy-statement { position: absolute; left: 0; top: 0; width: 100%; margin: 0; padding: 0; border: 0; box-shadow: none; background: white; color: black; }
-  body.printing-statement #pharmacy-statement :is(h3, h4, p, dt, dd) { color: black !important; }
+  body.printing-statement #pharmacy-statement :is(h3, h4, p, a, dt, dd) { color: black !important; text-decoration: none; }
+  body.printing-statement .no-print { display: none !important; }
   body.printing-statement .statement-balances { border-block-color: #cccccc !important; }
   body.printing-statement .statement-actions { display: none !important; }
   body.printing-statement .table-wrap { overflow: visible; border: 0; box-shadow: none; }

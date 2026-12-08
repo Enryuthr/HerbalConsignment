@@ -4,7 +4,7 @@
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "test": "node tests/report.test.js && node tests/dashboard.test.js && node tests/operations.test.js && node tests/daily-workflow.test.js && node tests/outbox.test.js && node tests/offline.test.js && node tests/backup.test.js && node tests/csv.test.js && node tests/data-loading.test.js && node tests/refresh.test.js && node tests/sales-delete.test.js && node tests/delivery-save.test.js && node tests/inventory-return.test.js && node tests/navigation.test.js && node tests/tab-page.test.js && node tests/auth.test.js && node tests/business-access.test.js && node tests/edit-permissions.test.js && node tests/ui.test.js && node tests/form-draft.test.js && node tests/metric-labels.test.js && node tests/ui-audit-fixes.test.js",
+    "test": "node tests/report.test.js && node tests/dashboard.test.js && node tests/operations.test.js && node tests/daily-workflow.test.js && node tests/outbox.test.js && node tests/offline.test.js && node tests/backup.test.js && node tests/csv.test.js && node tests/data-loading.test.js && node tests/refresh.test.js && node tests/sales-delete.test.js && node tests/delivery-save.test.js && node tests/inventory-return.test.js && node tests/navigation.test.js && node tests/tab-page.test.js && node tests/auth.test.js && node tests/business-access.test.js && node tests/edit-permissions.test.js && node tests/ui.test.js && node tests/form-draft.test.js && node tests/metric-labels.test.js && node tests/ui-audit-fixes.test.js && node tests/ux-workflow.test.js",
     "test:db": "node supabase/tests/run.mjs"
   },
   "dependencies": {
@@ -12,12 +12,10 @@
     "@fontsource-variable/fraunces": "^5.3.1",
     "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
     "@supabase/supabase-js": "^2.47.10",
-    "@tailwindcss/vite": "^4.3.2",
     "@vitejs/plugin-react": "^4.3.4",
     "lucide-react": "^1.23.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "tailwindcss": "^4.3.2",
     "vite": "^6.0.7"
   },
   "devDependencies": {

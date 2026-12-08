@@ -20,7 +20,11 @@ export function setWriteContext(userId, businessId) {
 }
 
 async function rpc(name, args, repair = false) {
-  const allowQueue = !args.p_document?.id && ["save_delivery", "save_sale", "save_inventory_return"].includes(name) || (!args.p_document?.id && name === "save_money_record" && args.p_kind === "payment");
+  const allowQueue = !args.p_document?.id && (
+    ["save_delivery", "save_sale", "save_inventory_return"].includes(name)
+    || (name === "save_money_record" && args.p_kind === "payment")
+    || (name === "save_business_check" && args.p_kind === "followup")
+  );
   return pendingWrites.submit(writeScope, name, args, allowQueue, repair);
 }
 
@@ -96,6 +100,6 @@ export function deleteMasterRecord(kind, item) {
   return rpc("delete_master_record", { p_request_id: crypto.randomUUID(), p_kind: kind, p_document_id: item.id });
 }
 
-export function saveBusinessCheck(kind, item, businessId) {
-  return rpc("save_business_check", { p_request_id: item.request_id, p_kind: kind, p_document: { ...item, business_id: businessId } });
+export function saveBusinessCheck(kind, item, businessId, repair = false) {
+  return rpc("save_business_check", { p_request_id: item.request_id, p_kind: kind, p_document: { ...item, business_id: businessId } }, repair);
 }

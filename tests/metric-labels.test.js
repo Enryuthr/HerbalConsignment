@@ -8,20 +8,23 @@ import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { serializeCsv } from "../src/csv.js";
 import { Combobox } from "@base-ui/react/combobox";
+import { Autocomplete } from "@base-ui/react/autocomplete";
 import * as icons from "lucide-react";
 import * as reports from "../src/reports.js";
 import * as labels from "../src/metricLabels.js";
 import * as operations from "../src/operations.js";
 import * as dailyWorkflow from "../src/dailyWorkflow.js";
+import * as whatsapp from "../src/whatsapp.js";
+import { resolveTabRoute } from "../src/navigation.js";
 
 const source = readFileSync(new URL("../src/main.jsx", import.meta.url), "utf8");
 const detailSource = readFileSync(new URL("../src/PharmacyDetail.jsx", import.meta.url), "utf8").replace(/^import .*;\r?\n/gm, "").replace("export default function", "function");
-const bindings = { displayName, formatDisplayDate, shiftMonth, React, useEffect, useId, useMemo, useRef, useState, Combobox, createPortal: (children) => children, document: { body: {} }, serializeCsv, ...icons, Map, Set, ...reports, ...labels, ...dailyWorkflow };
+const bindings = { displayName, formatDisplayDate, shiftMonth, React, useEffect, useId, useMemo, useRef, useState, Combobox, Autocomplete, createPortal: (children) => children, document: { body: {} }, serializeCsv, ...icons, Map, Set, ...reports, ...labels, ...dailyWorkflow, ...whatsapp, resolveTabRoute };
 const PharmacyDetail = runInNewContext(transformSync(`${detailSource}\nPharmacyDetail;`, { loader: "jsx" }).code, bindings);
 const chartSource = readFileSync(new URL("../src/DashboardCharts.jsx", import.meta.url), "utf8").replace(/^import .*;\r?\n/gm, "").replace(/^export /gm, "");
 const chartComponents = runInNewContext(transformSync(`${chartSource}\n({ DashboardTrend, DashboardRanking, dashboardMonthLabel });`, { loader: "jsx" }).code, bindings);
 const businessSource = readFileSync(new URL("../src/BusinessTools.jsx", import.meta.url), "utf8").replace(/^import .*;\r?\n/gm, "").replace(/^export /gm, "");
-const businessComponents = runInNewContext(transformSync(`${businessSource}\n({ DailyHome, OwnerControls, CollectionsPage, SaveConfirmation, StockSpendingLimit });`, { loader: "jsx" }).code, { ...bindings, ...operations, ...chartComponents, today: () => "2026-09-15" });
+const businessComponents = runInNewContext(transformSync(`${businessSource}\n({ DailyHome, OwnerControls, StockCheckPanel, BatchExpiryPanel, MonthlyReviewPanel, CollectionsPage, SaveConfirmation, StockSpendingLimit });`, { loader: "jsx" }).code, { ...bindings, ...operations, ...chartComponents, today: () => "2026-09-15" });
 const downloads = [];
 const code = source.slice(source.indexOf("const THEME_KEY"), source.lastIndexOf('createRoot(document'));
 const ui = runInNewContext(transformSync(`${code}\ndownloadFile = (name, content) => downloads.push({ name, content });\n({ Dashboard, Finance, Reports, Inventory, InventoryMovements, Sales, Products, Pharmacies, Metric, Table, AppSidebar, Topbar, AuthScreen, Team, Audit, InventoryReturns, Payments, SupplierPayments, Expenses, ProductForm, PharmacyForm, DeliveryForm, SaleForm, InventoryReturnForm, PaymentForm, SupplierPaymentForm, ExpenseForm, TeamForm, friendlySupabaseError, movementTypeOptions, expenseCategoryOptions, teamRoleOptions, ownerTabs, sharedUi, exportCsv, exportMonthlyReport, pharmacyMoneyRows });`, { loader: "jsx" }).code, { ...bindings, ...chartComponents, ...businessComponents, PharmacyDetail, downloads });
@@ -98,7 +101,7 @@ for (const name of ["ProductForm", "PharmacyForm", "DeliveryForm", "SaleForm", "
   pages[name] = renderToStaticMarkup(React.createElement(ui[name], props));
 }
 assert.deepEqual(Array.from(ui.movementTypeOptions, (row) => row.id), ["all", "Delivery", "Sale", "Return"]);
-assert.deepEqual(Array.from(ui.expenseCategoryOptions, (row) => row.id), ["Gasoline", "Hospitality", "Food & Drink"]);
+assert.deepEqual(Array.from(ui.expenseCategoryOptions, (row) => row.id), ["Gasoline", "Hospitality", "Food & Drink", "Shipping", "Packaging", "Operations"]);
 assert.equal(ui.expenseCategoryOptions[0].name, "Bahan bakar");
 assert.equal(ui.teamRoleOptions[0].id, "salesperson");
 assert.equal(displayName("owner"), "Pemilik");
@@ -111,7 +114,7 @@ assert.match(ui.friendlySupabaseError({ message: "Failed to fetch" }), /Koneksi 
 assert.match(ui.friendlySupabaseError({ message: "Only 7 item(s) are available to return." }), /Hanya 7 unit/);
 assert.match(ui.friendlySupabaseError({ message: "Stock would become negative on the transaction date." }), /stok negatif pada tanggal/);
 assert.match(pages.AuthScreen, /Kata sandi/);
-assert.match(pages.AppSidebar, /Riwayat aktivitas/);
+assert.match(pages.AppSidebar, /Tim &amp; Aktivitas/);
 assert.match(pages.ProductForm, /Harga beli/);
 assert.doesNotMatch(Object.values(pages).join("\n"), /Add product|Record sale|Sales revenue|Sign in|Quantity \(units\)|Choose pharmacy|All pages|No matching records/);
 assert.match(pages.Sales, /class="numeric">Nilai penjualan \(Rp\)/);

@@ -1,4 +1,4 @@
-const SHELL_CACHE = "herbal-shell-2026-12-07.3";
+const SHELL_CACHE = "herbal-shell-2026-12-08.1";
 
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {

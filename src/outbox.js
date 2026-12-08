@@ -73,12 +73,16 @@ export function createOutbox({ storage, send, isOnline = () => true, isActive = 
     if (running.has(scope)) return running.get(scope);
     const job = (async () => {
       let saved = 0;
-      for (let entry of entries(scope)) {
-        if (!isOnline() || !isActive(scope)) break;
+      const seen = new Set();
+      while (isOnline() && isActive(scope)) {
+        const current = entries(scope);
+        let entry = current.find((row) => !seen.has(row.id));
+        if (!entry) break;
+        seen.add(entry.id);
         if (entry.status === "failed" && !retryFailed) break;
         if (entry.status === "failed") {
           const retry = { ...entry, status: "pending", error: "" };
-          if (!updateEntry(scope, entry, retry)) break;
+          if (!updateEntry(scope, entry, retry)) continue;
           entry = retry;
         }
         try { await transmit(scope, entry); saved++; }
@@ -93,7 +97,16 @@ export function createOutbox({ storage, send, isOnline = () => true, isActive = 
     running.set(scope, job);
     try { return await job; } finally { running.delete(scope); }
   }
-  return { entries, submit, flush, lastConfirmed: (scope) => confirmed.get(scope) || null };
+  function discard(scope, id) {
+    if (!scope || !id || running.has(scope) || sending.has(`${scope}:${id}`)) return false;
+    const rows = entries(scope);
+    const index = rows.findIndex((row) => row.id === id);
+    if (index < 0) return false;
+    rows.splice(index, 1);
+    write(scope, rows);
+    return true;
+  }
+  return { entries, submit, flush, discard, lastConfirmed: (scope) => confirmed.get(scope) || null };
 }
 
 export function queuedDraft(entry) {
@@ -105,5 +118,6 @@ export function queuedDraft(entry) {
   }
   if (entry.name === "save_inventory_return") return { kind: "return", tab: "Returns", form: { ...common, product_id: item.product_id, quantity_returned: item.quantity, reason: item.reason } };
   if (entry.name === "save_money_record" && entry.args.p_kind === "payment") return { kind: "payment", tab: "Payments", form: { ...common, amount_paid: item.amount } };
+  if (entry.name === "save_business_check" && entry.args.p_kind === "followup") return { kind: "followup", tab: "Collections", form: { request_id: entry.id, pharmacy_id: item.pharmacy_id || "", next_followup: item.next_followup || "", due_date: item.due_date || "", notes: item.notes || "" } };
   throw new Error("Buka halaman asal untuk memperbaiki catatan ini.");
 }

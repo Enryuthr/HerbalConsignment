@@ -55,3 +55,65 @@ export function savedReceipt(data, reference) {
   if ((sale || delivery) && !lines.length) return null;
   return { ...reference, code: record.code || reference.code, pharmacyId: record.pharmacy_id, pharmacy: pharmacyName(data, record.pharmacy_id), date: record.date, savedAt: record.updated_at || record.created_at || reference.savedAt, notes: record.notes || "", lines, ...(delivery ? { units: lines.reduce((sum, row) => sum + row.quantity, 0) } : { amount: sale ? lines.reduce((sum, row) => sum + row.amount, 0) : Number(record.amount_paid) }) };
 }
+
+export function pendingPharmacyDelta(data, pendingEntries = [], pharmacyId = "", asOf = "", excludeRequestId = "") {
+  const stockDelta = new Map();
+  const outgoingStockDelta = new Map();
+  let balanceDelta = 0;
+  let pendingCount = 0;
+  let balancePendingCount = 0;
+  let stockPendingCount = 0;
+  if (!pharmacyId || !Array.isArray(pendingEntries) || !pendingEntries.length) {
+    return { balanceDelta, stockDelta, outgoingStockDelta, pendingCount, balancePendingCount, stockPendingCount };
+  }
+  const addStock = (productId, delta) => {
+    if (!productId || !Number.isFinite(delta)) return;
+    stockDelta.set(productId, (stockDelta.get(productId) || 0) + delta);
+  };
+  const addOutgoing = (productId, qty) => {
+    if (!productId || !Number.isFinite(qty) || qty <= 0) return;
+    outgoingStockDelta.set(productId, (outgoingStockDelta.get(productId) || 0) + qty);
+  };
+  for (const entry of pendingEntries) {
+    const doc = entry?.args?.p_document;
+    if (!doc || entry.status === "failed" || (excludeRequestId && entry.id === excludeRequestId)) continue;
+    if (doc.pharmacy_id !== pharmacyId) continue;
+    if (asOf && doc.date && doc.date > asOf) continue;
+    if (entry.name === "save_delivery") {
+      pendingCount += 1;
+      stockPendingCount += 1;
+      for (const line of doc.items || []) addStock(line.product_id, Number(line.quantity || 0));
+    } else if (entry.name === "save_sale") {
+      pendingCount += 1;
+      stockPendingCount += 1;
+      balancePendingCount += 1;
+      for (const line of doc.items || []) {
+        const qty = Number(line.quantity || 0);
+        addStock(line.product_id, -qty);
+        addOutgoing(line.product_id, qty);
+        balanceDelta += saleOmzet(data, { product_id: line.product_id, quantity_sold: qty });
+      }
+    } else if (entry.name === "save_inventory_return") {
+      pendingCount += 1;
+      stockPendingCount += 1;
+      const qty = Number(doc.quantity || 0);
+      addStock(doc.product_id, -qty);
+      addOutgoing(doc.product_id, qty);
+    } else if (entry.name === "save_money_record" && entry.args.p_kind === "payment") {
+      pendingCount += 1;
+      balancePendingCount += 1;
+      balanceDelta -= Number(doc.amount || 0);
+    }
+  }
+  return { balanceDelta, stockDelta, outgoingStockDelta, pendingCount, balancePendingCount, stockPendingCount };
+}
+
+export function shelfCountSold(availableStock, shelfCount) {
+  const raw = String(shelfCount ?? "").trim();
+  if (!raw) return { valid: false, sold: "", overflow: false };
+  const remaining = Number(raw.replace(/\D/g, ""));
+  if (!Number.isSafeInteger(remaining) || remaining < 0) return { valid: false, sold: "", overflow: false };
+  const available = Math.max(0, Number(availableStock || 0));
+  if (remaining > available) return { valid: false, sold: 0, overflow: true };
+  return { valid: true, sold: available - remaining, overflow: false };
+}

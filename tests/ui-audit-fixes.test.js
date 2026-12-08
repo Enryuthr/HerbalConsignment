@@ -5,6 +5,7 @@ import { transformSync } from "esbuild";
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Combobox } from "@base-ui/react/combobox";
+import { Autocomplete } from "@base-ui/react/autocomplete";
 import * as icons from "lucide-react";
 import { displayName, formatDisplayDate, shiftMonth } from "../src/locale.js";
 import { serializeCsv } from "../src/csv.js";
@@ -12,6 +13,8 @@ import * as reports from "../src/reports.js";
 import * as labels from "../src/metricLabels.js";
 import * as operations from "../src/operations.js";
 import * as dailyWorkflow from "../src/dailyWorkflow.js";
+import * as whatsapp from "../src/whatsapp.js";
+import { resolveTabRoute } from "../src/navigation.js";
 
 function relativeLuminance(hex) {
   const [r, g, b] = hex.slice(1).match(/../g).map((part) => {
@@ -51,7 +54,7 @@ const swSource = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8
 const appVersion = mainSource.match(/const APP_VERSION = "([^"]+)";/)?.[1];
 const swVersion = swSource.match(/const SHELL_CACHE = "herbal-shell-([^"]+)";/)?.[1];
 assert.ok(appVersion && swVersion, "App and service worker versions must both be defined");
-assert.equal(appVersion, "2026-12-07.3", "APP_VERSION must be bumped to Botanical Ledger release 2026-12-07.3");
+assert.equal(appVersion, "2026-12-08.1", "APP_VERSION must be bumped to UX Workflow Overhaul release 2026-12-08.1");
 assert.equal(appVersion, swVersion, "APP_VERSION and SHELL_CACHE version must match");
 assert.match(mainSource, /@fontsource-variable\/fraunces/, "src/main.jsx must import @fontsource-variable/fraunces");
 assert.match(mainSource, /theme === "dark" \? "#101613" : "#f6f2ea"/, "src/main.jsx must sync theme-color to #101613 / #f6f2ea");
@@ -91,7 +94,7 @@ assert.match(css, /\.dashboard-summary\s+\.metric\.hero-metric\s*\{[^}]*grid-col
 assert.match(css, /\.metric\.hero-metric-lead[\s\S]*?\.metric\.metric-span-mobile[\s\S]*?grid-column:\s*1 \/ -1/, "Mobile 360-600px Bento must span Penjualan and Sisa stok full width for balanced 2x2 middle cards");
 assert.match(css, /\.shell-split\b/, "Styles must support split desktop Auth card");
 assert.match(css, /\.active-pharmacy\b[\s\S]*?\.lookup-selection[\s\S]*?font-family:\s*var\(--font-display\)/, "Mulai active pharmacy selection must render in Fraunces display typography");
-assert.match(css, /@media print[\s\S]*?body\.printing-statement #pharmacy-statement :is\(h3, h4, p, dt, dd\)/, "Print stylesheet must reset statement headings, address/date paragraphs, and balance labels to black");
+assert.match(css, /@media print[\s\S]*?body\.printing-statement #pharmacy-statement :is\(h3, h4, p, a, dt, dd\)/, "Print stylesheet must reset statement headings, address/date paragraphs, links, and balance labels to black");
 assert.match(css, /@media print[\s\S]*?body\.printing-statement thead\s*\{[^}]*position:\s*static !important;[^}]*clip-path:\s*none !important;/, "Print stylesheet must unclip mobile-hidden table headers");
 assert.match(css, /\.collection-due:hover:not\(:disabled\)\s*\{[^}]*background:\s*var\(--amber\);[^}]*color:\s*var\(--on-primary\)/, "Collection due hover must maintain WCAG AA contrast via high-contrast amber/on-primary inversion");
 assert.match(css, /@media \(max-width: 600px\)[\s\S]*?\.recent-pharmacies button,\s*\.daily-secondary-chip,\s*\.auth-secondary-actions > \.secondary,\s*\.auth-show-password,\s*\.view-tabs button,\s*\.form-note button,\s*\.ranking-caption \.text-link\s*\{\s*min-height:\s*44px;/, "Mobile controls at <=600px must enforce >= 44px touch targets above higher-specificity rules");
@@ -118,7 +121,7 @@ assert.equal(shiftMonth("2026-01", -1), "2025-12");
 
 // 4. Nice Y-axis chart scale (no fractional 609,8 rb / 223,8 rb ticks)
 const chartSource = readFileSync(new URL("../src/DashboardCharts.jsx", import.meta.url), "utf8").replace(/^import .*;\r?\n/gm, "").replace(/^export /gm, "");
-const bindings = { displayName, formatDisplayDate, shiftMonth, React, useEffect, useId, useMemo, useRef, useState, Combobox, createPortal: (children) => children, document: { body: {} }, serializeCsv, ...icons, Map, Set, ...reports, ...labels, ...dailyWorkflow };
+const bindings = { displayName, formatDisplayDate, shiftMonth, React, useEffect, useId, useMemo, useRef, useState, Combobox, Autocomplete, createPortal: (children) => children, document: { body: {} }, serializeCsv, ...icons, Map, Set, ...reports, ...labels, ...dailyWorkflow, ...whatsapp, resolveTabRoute };
 const chartComponents = runInNewContext(transformSync(`${chartSource}\n({ DashboardTrend, DashboardRanking, dashboardMonthLabel, niceScale });`, { loader: "jsx" }).code, bindings);
 
 const scale895k = chartComponents.niceScale([0, 895000]);
@@ -138,7 +141,7 @@ assert.ok(scaleZero.high > 0 && scaleZero.ticks.length === 5);
 const detailSource = readFileSync(new URL("../src/PharmacyDetail.jsx", import.meta.url), "utf8").replace(/^import .*;\r?\n/gm, "").replace("export default function", "function");
 const PharmacyDetail = runInNewContext(transformSync(`${detailSource}\nPharmacyDetail;`, { loader: "jsx" }).code, bindings);
 const businessSource = readFileSync(new URL("../src/BusinessTools.jsx", import.meta.url), "utf8").replace(/^import .*;\r?\n/gm, "").replace(/^export /gm, "");
-const businessComponents = runInNewContext(transformSync(`${businessSource}\n({ DailyHome, OwnerControls, CollectionsPage, SaveConfirmation, StockSpendingLimit });`, { loader: "jsx" }).code, { ...bindings, ...operations, ...chartComponents, today: () => "2026-12-07" });
+const businessComponents = runInNewContext(transformSync(`${businessSource}\n({ DailyHome, OwnerControls, StockCheckPanel, BatchExpiryPanel, MonthlyReviewPanel, CollectionsPage, SaveConfirmation, StockSpendingLimit });`, { loader: "jsx" }).code, { ...bindings, ...operations, ...chartComponents, today: () => "2026-12-07" });
 const code = mainSource.slice(mainSource.indexOf("const THEME_KEY"), mainSource.lastIndexOf("createRoot(document"));
 const ui = runInNewContext(transformSync(`${code}\n({ Topbar, AppSidebar, Dashboard, Sales, Payments, AuthScreen, PaymentForm, Table, Metric, ownerTabs, tabIcons, sharedUi });`, { loader: "jsx" }).code, { ...bindings, ...chartComponents, ...businessComponents, PharmacyDetail, today: () => "2026-12-07" });
 
@@ -151,8 +154,8 @@ const sidebarHtml = renderToStaticMarkup(React.createElement(ui.AppSidebar, { us
 assert.match(sidebarHtml, /<details class="more-navigation" open="">/, "Navigation menu should be expanded so Ringkasan and secondary pages are immediately accessible");
 assert.match(sidebarHtml, /class="brand-subtitle">Konsinyasi Apotek<\/span>/, "Desktop sidebar brand block should display Konsinyasi Apotek subtitle");
 assert.doesNotMatch(sidebarHtml, /<span class="nav-group-label"[^>]*>Ringkasan<\/span>\s*<button[^>]*>[\s\S]*?Ringkasan/, "Do not duplicate Ringkasan label directly above single Ringkasan button");
-const iconSet = new Set([ui.tabIcons.Start, ui.tabIcons.Products, ui.tabIcons.Inventory, ui.tabIcons.Returns, ui.tabIcons.Payments, ui.tabIcons.Collections, ui.tabIcons.SupplierPayments, ui.tabIcons.Finance, ui.tabIcons.Controls, ui.tabIcons.Audit]);
-assert.equal(iconSet.size, 10, "Primary operational, inventory, finance and admin tabs must use distinct icons");
+const iconSet = new Set(ui.ownerTabs.map((tab) => ui.tabIcons[tab]));
+assert.equal(iconSet.size, 10, "All 10 consolidated owner workspace tabs must use distinct icons");
 
 // Sales & Payments newest date first
 const multiDateData = {

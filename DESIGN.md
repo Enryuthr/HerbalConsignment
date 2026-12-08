@@ -1,8 +1,8 @@
-# FIFA Herbal — Botanical Ledger Design System (`v2026-12-07.3`)
+# FIFA Herbal — Botanical Ledger Design System (`v2026-12-08.1`)
 
 ## 1. Visual Theme & Identity
 
-**Botanical Ledger** is FIFA Herbal's Warm Modern Apothecary visual system — built for Indonesian herbal consignment operators working daily on phones (`Mulai`, `Pengiriman`, `Penjualan`, `Pembayaran`) and owners reviewing business performance on desktop (`Ringkasan`, `Keuangan`, `Tagihan & tindak lanjut`, `Laporan`, `Kontrol usaha`).
+**Botanical Ledger** is FIFA Herbal's Warm Modern Apothecary visual system — built for Indonesian herbal consignment operators working daily on phones (`Mulai`, `Pengiriman`, `Penjualan`, `Pembayaran`) and owners reviewing business performance on desktop (`Ringkasan`, `Stok`, `Apotek & Tagihan`, `Produk`, `Keuangan`, `Tim & Aktivitas`).
 
 - **Brand Mood:** Warm parchment paper surfaces anchored by deep botanical evergreen navigation, refined soft-serif editorial headings, warm terracotta urgency cues, and crisp tabular numbers.
 - **Mobile-First Clarity:** Primary field flows stay calm, uncluttered, and thumb-reachable (`>= 44px` tap targets) down to `320px`, while desktop opens up into a grounded dark-evergreen sidebar + warm parchment reading canvas.
@@ -49,15 +49,17 @@ Both typefaces are bundled locally via Fontsource (zero runtime CDN dependencies
 
 ## 4. Layout & Component Architecture
 
-1. **Navigation Shell:**
-   - Desktop (`> 980px`): `256px` sticky deep-evergreen `.sidebar` with framed botanical seal, `Fraunces` `"FIFA Herbal"` title + `"Konsinyasi Apotek"` subtitle, gold active pills, and scrollable expanded `.more-navigation`.
+1. **Navigation Shell (Consolidated 10-Route Owner / 6-Route Staff IA):**
+   - Desktop (`> 980px`): `256px` sticky deep-evergreen `.sidebar` with framed botanical seal, `Fraunces` `"FIFA Herbal"` title + `"Konsinyasi Apotek"` subtitle, gold active pills, and 10 clean routes grouped in Indonesian (`Ringkasan`, `Operasional`, `Keuangan`, `Administrasi`) that fit comfortably without clutter. Related pages live inside clean `.workspace-subtabs` bars (`Ringkasan | Laporan & CSV`, `Posisi stok | Retur | Batch & ED | Periksa stok | Mutasi stok`, `Tagihan & tindak lanjut | Daftar apotek`, `Arus kas & batas stok | Pengeluaran | Pembayaran pemasok | Review bulanan`, `Aktivitas & log | Tim & profil usaha`), with 100% backward-compatible hash aliases for legacy routes.
    - Mobile (`<= 980px`): Topbar with framed botanical seal + visible `<h1>`; fixed warm-ivory `.mobile-nav` bottom dock (`Mulai`, `Kirim`, `Jual`, `Bayar`, `Menu`); full-height `"Semua halaman"` dialog rendered strictly in light/dark workspace tokens (never inheriting dark-sidebar ink).
-2. **Split Editorial Sign-In (`AuthScreen`):**
+2. **Split Editorial Sign-In (`AuthScreen`) & Calm Onboarding:**
    - Desktop (`>= 760px`): Asymmetric 2-column card (`.shell-split`) pairing a `320px` deep-evergreen brand panel with a warm-ivory form panel (`Masuk ke akun`, password visibility checkbox toggle, full-width `Masuk`, secondary `Buat akun` + `Kirim ulang konfirmasi`).
    - Mobile (`< 760px`): Collapses cleanly to a single-column card with a compact evergreen header band.
-3. **`Mulai` — Apothecary Dispatch Desk:**
-   - Left `.active-pharmacy` ledger card accented with `3px` top evergreen border and single-control `Fraunces` selected pharmacy display (`.lookup-selection`) — zero duplicate headings — above terracotta `Sisa tagihan`, bold `Stok tercatat`, and oat recent-pharmacy pills.
-   - Right `.daily-actions` card with `42×42px` tinted icon medallions (deliveries, sales, payments) and helper captions, plus pill quick-access chips (`Riwayat apotek`, `Tagihan`, `Stok`).
+   - Staff without a membership see a calm warm-parchment `.welcome-access-card` separating `"Periksa akses lagi"` from an owner-only `"Pemilik usaha baru?"` disclosure; empty businesses see a 3-step `.onboarding-card` checklist on `Mulai`.
+3. **`Mulai` — Apothecary Dispatch Desk & Visit Chaining:**
+   - Left `.active-pharmacy` ledger card accented with `3px` top evergreen border and single-control `Fraunces` selected pharmacy display (`.lookup-selection`) — zero duplicate headings — above offline-aware terracotta `Sisa tagihan`, bold `Stok tercatat`, compact per-SKU `.active-pharmacy-stock-pills`, and oat recent-pharmacy pills.
+   - Right `.daily-actions` card with `42×42px` tinted icon medallions (deliveries, sales with optional **Shelf-Count Mode** `Hitung dari sisa di rak`, payments), plus pill quick-access chips (`Detail apotek`, `Catat retur`, `Tagihan`, `Stok`).
+   - Saving a transaction from `Mulai` returns smoothly to `Mulai` with `SaveConfirmation` offering **1-Tap WhatsApp Nota** (`wa.me` + `Salin nota`) and **Visit Chaining** (`Lanjut pembayaran`, `Lanjut pengiriman`, `Lanjut penjualan`).
 4. **`Ringkasan` — Asymmetric Bento Dashboard:**
    - Recessed warm-oat `.dashboard-hero` filter bar (`MonthFilter` stepper showing full `Desember 2026` on desktop/320px and compact `Des 2026` on `360–600px`, `Apotek` lookup, `Bulan berjalan` pill).
    - 12-column Bento `.dashboard-summary` on desktop (`> 1100px`): `Penjualan` & `Keuntungan` span 6 columns each as `Fraunces` hero cards; `Setoran apotek`, `Sisa tagihan` (terracotta wash), `Pengeluaran usaha`, and `Sisa stok` span 3 columns each below.
