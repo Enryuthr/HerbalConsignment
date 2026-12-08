@@ -6,9 +6,37 @@
     <meta name="theme-color" content="#f6f2ea" />
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2317503b'/%3E%3Crect x='2' y='2' width='28' height='28' rx='6.5' fill='none' stroke='%23f0cf8b' stroke-opacity='0.45' stroke-width='1.2'/%3E%3Cpath d='M10 22c0-7.5 4.8-12 13-12 0 8.2-4.5 13-12 13' fill='none' stroke='%23fffdf9' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M10 22l6.5-6.5' fill='none' stroke='%23fffdf9' stroke-width='2.1' stroke-linecap='round'/%3E%3C/svg%3E" />
     <title>FIFA Herbal</title>
+    <script>
+      try {
+        var t = localStorage.getItem("herbal_theme");
+        if (t !== "dark" && t !== "light") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        document.documentElement.dataset.theme = t;
+        var m = document.querySelector('meta[name="theme-color"]');
+        if (m) m.setAttribute("content", t === "dark" ? "#101613" : "#f6f2ea");
+      } catch (e) {}
+    </script>
+    <style>
+      html { background: #f6f2ea; color: #19241e; }
+      html[data-theme="dark"] { background: #101613; color: #f2ede2; }
+      body { margin: 0; font-family: system-ui, -apple-system, sans-serif; }
+      .boot-shell { box-sizing: border-box; min-height: 100dvh; display: grid; place-items: center; padding: 24px; }
+      .boot-card { display: flex; align-items: center; gap: 14px; padding: 18px 22px; border-radius: 15px; background: #fffdf9; border: 1px solid #e2d9c8; box-shadow: 0 6px 18px rgba(25, 36, 30, 0.05); }
+      html[data-theme="dark"] .boot-card { background: #17201b; border-color: #2b3831; }
+      .boot-seal { width: 38px; height: 38px; border-radius: 10px; background: #1e4d3a; display: grid; place-items: center; color: #f4efe4; font-weight: 700; }
+      .boot-card strong { display: block; font-size: 16px; }
+      .boot-card span { display: block; font-size: 13px; color: #525f57; margin-top: 2px; }
+      html[data-theme="dark"] .boot-card span { color: #a4b0a6; }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="boot-shell" role="status" aria-live="polite">
+        <div class="boot-card">
+          <div class="boot-seal" aria-hidden="true">FH</div>
+          <div><strong>FIFA Herbal</strong><span>Memuat aplikasi&hellip;</span></div>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

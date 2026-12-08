@@ -82,7 +82,7 @@ const newRequestId = () => globalThis.crypto?.randomUUID?.() || "xxxxxxxx-xxxx-4
   const value = Math.random() * 16 | 0;
   return (char === "x" ? value : (value & 3) | 8).toString(16);
 });
-const APP_VERSION = "2026-12-08.1";
+const APP_VERSION = "2026-12-08.2";
 const money = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
 const numbers = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 });
 const ownerTabs = ["Start", "Dashboard", "Inventory", "Deliveries", "Sales", "Products", "Payments", "Collections", "Finance", "Team"];
@@ -220,15 +220,19 @@ function Tracker({ user, theme, toggleTheme }) {
   const [confirmState, setConfirmState] = useState(null);
   const [renameMember, setRenameMember] = useState(null);
   const [pharmacyPreferenceScope, setPharmacyPreferenceScope] = useState("");
+  const [teamActivity, setTeamActivity] = useState({ loaded: false, loading: false, error: "", businessInvites: [], auditLogs: [] });
   const loadedData = useRef(false);
   const contextRef = useRef(null);
   const refreshSerial = useRef(0);
+  const teamActivitySerial = useRef(0);
   const quickSerial = useRef(0);
+  const backgroundInviteChecked = useRef("");
   const refreshing = useRef(false);
   const ownerVisibleTabs = business?.id ? ownerTabs : ownerTabs.filter((tab) => tab !== "Team");
   const visibleTabs = role ? (role === "salesperson" ? salespersonTabs : ownerVisibleTabs) : [];
   const isOwner = role === "owner";
   const writeScope = business?.id ? `${user.id}:${business.id}` : "";
+  const flushReady = Boolean(writeScope) && (!loading || cachedAt === 0);
 
   async function refresh({ quiet = false } = {}) {
     if (quiet && refreshing.current) return;
@@ -277,6 +281,8 @@ function Tracker({ user, theme, toggleTheme }) {
         if (cached) {
           setBusiness(cached.business); setRole(cached.role); setData(normalizeData(cached.data)); setCachedAt(cached.savedAt);
           setWriteContext(user.id, cached.business.id); loadedData.current = true; setDataReady(true);
+        } else if (contextRef.current?.role === "salesperson") {
+          setRole("salesperson"); setData((current) => offlineDataForRole(current, "salesperson", user.id));
         }
       } else if (contextRef.current?.role === "salesperson") {
         setRole("salesperson"); setData((current) => offlineDataForRole(current, "salesperson", user.id));
@@ -301,6 +307,7 @@ function Tracker({ user, theme, toggleTheme }) {
   }
 
   useEffect(() => {
+    let active = true;
     setData(emptyData());
     setBusiness(null);
     setRole("");
@@ -308,6 +315,16 @@ function Tracker({ user, theme, toggleTheme }) {
     setWriteContext("", "");
     loadedData.current = false; setDataReady(false); setCachedAt(0);
     contextRef.current = null;
+    // Hydrate immediately from scoped IndexedDB cache while fresh Supabase data loads in parallel.
+    // Do NOT enable writeContext/outbox flush until refresh() settles membership and role.
+    loadOfflineSnapshot(user.id).then((cached) => {
+      if (!active || loadedData.current || contextRef.current || !cached) return;
+      setBusiness(cached.business);
+      setRole(cached.role);
+      setData(normalizeData(cached.data));
+      setCachedAt(cached.savedAt);
+      setDataReady(true);
+    }).catch(() => {});
     refresh();
     const sync = () => refresh({ quiet: true });
     window.addEventListener("focus", sync);
@@ -315,23 +332,69 @@ function Tracker({ user, theme, toggleTheme }) {
       if (!document.hidden) sync();
     }, 30000);
     return () => {
+      active = false;
       refreshSerial.current++;
+      teamActivitySerial.current++;
       setWriteContext("", "");
       window.removeEventListener("focus", sync);
       clearInterval(timer);
     };
   }, [user.id]);
 
+  // Claim any pending multi-business invites non-blockingly once initial login settles.
+  useEffect(() => {
+    if (!dataReady || cachedAt > 0 || loading || !connectionOnline || contextRef.current?.accessDenied) return;
+    if (backgroundInviteChecked.current === user.id) return;
+    backgroundInviteChecked.current = user.id;
+    let active = true;
+    acceptBusinessInvites(user).then((claimed) => {
+      if (active && claimed > 0) {
+        contextRef.current = null;
+        void refresh({ quiet: true });
+      }
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [user.id, dataReady, cachedAt, loading, connectionOnline]);
+
+  async function refreshTeamActivity(businessId = contextRef.current?.business?.id || business?.id) {
+    if (!businessId) return;
+    const serial = ++teamActivitySerial.current;
+    setTeamActivity((current) => ({ ...current, loading: true, error: "" }));
+    try {
+      const next = await loadTeamActivity(businessId);
+      if (serial === teamActivitySerial.current) {
+        setTeamActivity({ loaded: true, loading: false, error: "", ...next });
+      }
+    } catch (error) {
+      if (serial === teamActivitySerial.current) {
+        setTeamActivity((current) => ({ ...current, loading: false, error: friendlySupabaseError(error) }));
+      }
+    }
+  }
+
+  useEffect(() => {
+    teamActivitySerial.current++;
+    setTeamActivity({ loaded: false, loading: false, error: "", businessInvites: [], auditLogs: [] });
+  }, [user.id, business?.id, isOwner]);
+
+  useEffect(() => {
+    if (!isOwner || !business?.id || activeTab !== "Team" || !dataReady || cachedAt > 0 || !connectionOnline) return;
+    void refreshTeamActivity(business.id);
+  }, [isOwner, activeTab, dataReady, cachedAt, connectionOnline, business?.id]);
+
   useEffect(() => {
     setWriteNotice(null);
     if (!writeScope || !dataReady) return;
     try {
       const saved = localStorage.getItem(`herbal_last_pharmacy:${writeScope}`);
-      setQuickPharmacyId(saved && data.pharmacies.some((row) => row.id === saved) ? saved : "");
+      setQuickPharmacyId((current) => {
+        if (current && data.pharmacies.some((row) => row.id === current)) return current;
+        return saved && data.pharmacies.some((row) => row.id === saved) ? saved : "";
+      });
       setRecentPharmacyIds(recentPharmacies(localStorage.getItem(`herbal_recent_pharmacies:${writeScope}`), saved, data.pharmacies));
     } catch { /* Remembering the pharmacy is optional when storage is blocked. */ }
     setPharmacyPreferenceScope(writeScope);
-  }, [writeScope, dataReady]);
+  }, [writeScope, dataReady, data.pharmacies]);
 
   useEffect(() => {
     if (writeScope && pharmacyPreferenceScope === writeScope && quickPharmacyId && data.pharmacies.some((row) => row.id === quickPharmacyId)) { try { localStorage.setItem(`herbal_last_pharmacy:${writeScope}`, quickPharmacyId); } catch {} }
@@ -345,7 +408,7 @@ function Tracker({ user, theme, toggleTheme }) {
     }
     async function reconnect() {
       setConnectionOnline(navigator.onLine !== false);
-      if (!writeScope || navigator.onLine === false) return;
+      if (!flushReady || navigator.onLine === false) return;
       setSyncing(true);
       try { const saved = await pendingWrites.flush(writeScope); if (active && saved) { setWriteNotice({ state: "saved", text: `${saved} catatan antrean tersimpan di server.`, receipt: confirmedReceipt(pendingWrites.lastConfirmed(writeScope)), awaitingRefresh: true }); await refresh({ quiet: true }); } }
       catch (error) { if (active) setPendingError(error.message); }
@@ -359,7 +422,7 @@ function Tracker({ user, theme, toggleTheme }) {
     window.addEventListener("focus", reconnect);
     const timer = setInterval(reconnect, 30000);
     return () => { active = false; clearInterval(timer); window.removeEventListener("herbal-pending-change", update); window.removeEventListener("storage", update); window.removeEventListener("online", reconnect); window.removeEventListener("offline", reconnect); window.removeEventListener("focus", reconnect); };
-  }, [writeScope]);
+  }, [writeScope, flushReady]);
 
   useEffect(() => {
     if (!visibleTabs.length) return;
@@ -380,6 +443,10 @@ function Tracker({ user, theme, toggleTheme }) {
         return { ok: true, queued: true, value };
       }
       const refreshed = await refresh();
+      const latestContext = contextRef.current;
+      if (latestContext?.role === "owner" && !latestContext.accessDenied && latestContext.business?.id && activeTab === "Team" && navigator.onLine !== false) {
+        void refreshTeamActivity(latestContext.business.id);
+      }
       setWriteNotice({ state: "saved", text: `${success} ${value?.code || ""}`, pharmacyId: context.pharmacyId, receipt: receiptReference(context.receiptKind, value, { requestId: context.requestId, businessId: business?.id }), awaitingRefresh: !refreshed });
       return { ok: true, value };
     } catch (error) {
@@ -474,7 +541,7 @@ function Tracker({ user, theme, toggleTheme }) {
       <AppSidebar user={user} tabs={visibleTabs} activeTab={activeTab} setActiveTab={setActiveTab} />
       <main className="content" id="workspace" tabIndex={-1}>
         <Topbar activeTab={activeTab} loading={loading && Boolean(role) && connectionOnline} message={message} theme={theme} toggleTheme={toggleTheme} />
-        {(!connectionOnline || cachedAt > 0) && <section className="connection-banner" role="status"><strong>{connectionOnline ? "Salinan data di HP" : "Tanpa internet"}</strong><span>{cachedAt ? `Salinan ${new Date(cachedAt).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })}. ` : ""}Transaksi di antrean belum masuk stok dan laporan.</span></section>}
+        {(!connectionOnline || (cachedAt > 0 && !loading)) && <section className="connection-banner" role="status"><strong>{connectionOnline ? "Salinan data di HP" : "Tanpa internet"}</strong><span>{cachedAt ? `Salinan ${new Date(cachedAt).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })}. ` : ""}Transaksi di antrean belum masuk stok dan laporan.</span></section>}
         {writeNotice && <SaveConfirmation notice={writeNotice} data={data} canEdit={isOwner && connectionOnline && !loading && !loadError && !cachedAt} onEdit={editReceipt} onQuick={openQuick} businessName={business?.name || "FIFA Herbal"} onClose={() => setWriteNotice(null)} />}
         {(pendingEntries.length > 0 || pendingError) && <section className="panel pending-panel" aria-label="Antrean penyimpanan"><div className="section-head"><h3>Antrean · {pendingError ? "Perlu diperiksa" : `${pendingEntries.length} catatan`}</h3><button type="button" className="secondary" disabled={syncing || !connectionOnline} onClick={retryPending}>{syncing ? "Mengirim…" : "Kirim ulang"}</button></div><p>Belum tersimpan di server. Gunakan Kirim ulang untuk transaksi di sini.</p>{pendingError && <p role="alert">{pendingError}</p>}<ul>{pendingEntries.map((entry) => {
           const entryLabel = entry.name === "save_sale" ? "Penjualan" : entry.name === "save_money_record" ? "Pembayaran" : entry.name === "save_delivery" ? "Pengiriman" : entry.name === "save_business_check" ? "Tindak lanjut" : "Retur";
@@ -542,9 +609,10 @@ function Tracker({ user, theme, toggleTheme }) {
         </TabPage>}
         {isOwner && <TabPage active={activeTab === "Team"}>
           <WorkspaceTabs tabs={[{ id: "audit", label: "Aktivitas & log" }, { id: "members", label: "Tim & profil usaha" }]} active={activeSubtab === "members" ? "members" : "audit"} onSelect={(sub) => navigate("Team", "", sub === "audit" ? "" : sub)} />
+          {teamActivity.error && !cachedAt && <section className="error-panel" role="alert"><strong>Riwayat aktivitas atau undangan gagal dimuat.</strong><span>{teamActivity.error}</span><button type="button" className="secondary" disabled={teamActivity.loading} onClick={() => refreshTeamActivity()}>Coba lagi</button></section>}
           {activeSubtab === "members"
-            ? (cachedAt ? <p className="panel">Pengelolaan tim memerlukan koneksi. Perbarui data sebelum mengubah akses.</p> : <Team data={data} run={run} confirmAction={confirmAction} onRenameMember={setRenameMember} userId={user.id} userEmail={user.email} businessId={business?.id} business={business} onSaveBusinessName={(name) => run(() => saveBusinessName(name), "Nama usaha tersimpan.")} />)
-            : (cachedAt ? <p className="panel">Riwayat aktivitas tidak disimpan dalam salinan offline. Hubungkan internet dan perbarui data.</p> : <Audit data={data} />)}
+            ? (cachedAt ? (loading && connectionOnline ? <p className="panel" role="status">Memperbarui data tim…</p> : <p className="panel">Pengelolaan tim memerlukan koneksi. Perbarui data sebelum mengubah akses.</p>) : !teamActivity.loaded && teamActivity.loading ? <p className="panel" role="status">Memuat data tim…</p> : <Team data={{ ...data, businessInvites: teamActivity.businessInvites }} run={run} confirmAction={confirmAction} onRenameMember={setRenameMember} userId={user.id} userEmail={user.email} businessId={business?.id} business={business} onSaveBusinessName={(name) => run(() => saveBusinessName(name), "Nama usaha tersimpan.")} />)
+            : (cachedAt ? (loading && connectionOnline ? <p className="panel" role="status">Memperbarui riwayat aktivitas…</p> : <p className="panel">Riwayat aktivitas tidak disimpan dalam salinan offline. Hubungkan internet dan perbarui data.</p>) : !teamActivity.loaded && teamActivity.loading ? <p className="panel" role="status">Memuat riwayat aktivitas…</p> : <Audit data={{ ...data, auditLogs: teamActivity.auditLogs }} />)}
         </TabPage>}
         <ConfirmDialog state={confirmState} onClose={() => setConfirmState(null)} />
         <RenameMemberDialog member={renameMember} onClose={() => setRenameMember(null)} onSave={(name) => run(() => saveTeamMemberName(renameMember, name), "Nama tersimpan.")} />
@@ -2158,16 +2226,26 @@ function deliveryItemsForBatch(data, batchId) {
 
 async function loadBusinessContext(user, businessId = "") {
   try {
-    const claimedInvites = await acceptBusinessInvites(user);
-    if (claimedInvites) await sleep(250);
     let memberships = await loadMemberships(user.id, businessId);
-    if (!memberships?.length && claimedInvites) {
-      await sleep(750);
-      memberships = await loadMemberships(user.id, businessId);
+    if (!memberships?.length) {
+      const claimedInvites = await acceptBusinessInvites(user);
+      if (claimedInvites) {
+        await sleep(250);
+        memberships = await loadMemberships(user.id, businessId);
+        if (!memberships?.length) {
+          await sleep(750);
+          memberships = await loadMemberships(user.id, businessId);
+        }
+      }
     }
 
     const membership = memberships?.[0];
     if (!membership) throw Object.assign(new Error("Minta pemilik usaha memeriksa akses Anda."), { code: "business_access_required" });
+
+    const joined = Array.isArray(membership.businesses) ? membership.businesses[0] : membership.businesses;
+    if (joined && joined.id === membership.business_id) {
+      return { business: joined, role: membership.role };
+    }
 
     const { data: business, error: businessError } = await supabase
       .from("businesses")
@@ -2197,12 +2275,18 @@ async function createBusinessContext(user) {
 }
 
 async function loadMemberships(userId, businessId = "") {
-  let query = supabase
-    .from("business_members")
-    .select("*")
-    .eq("user_id", userId);
-  if (businessId) query = query.eq("business_id", businessId);
-  const { data, error } = await query.order("created_at", { ascending: false }).limit(1);
+  const runQuery = (columns) => {
+    let query = supabase
+      .from("business_members")
+      .select(columns)
+      .eq("user_id", userId);
+    if (businessId) query = query.eq("business_id", businessId);
+    return query.order("created_at", { ascending: false }).limit(1);
+  };
+  let { data, error } = await runQuery("*, businesses(*)");
+  if (error && /relationship|foreign key|schema cache|does not exist/i.test(error.message || "")) {
+    ({ data, error } = await runQuery("*"));
+  }
   if (error) throw error;
   return data || [];
 }
@@ -2226,7 +2310,7 @@ async function loadCurrentData(context, userId) {
 
 async function loadAll(businessId, role) {
   const ownerOnly = role === "owner";
-  const [products, pharmacies, deliveryBatches, deliveryItems, salesReports, salesItems, inventoryReturns, payments, supplierPayments, expenses, businessMembers, businessInvites, auditLogs, stockCounts, monthlyReviews, pharmacyFollowups] = await Promise.all([
+  const [products, pharmacies, deliveryBatches, deliveryItems, salesReports, salesItems, inventoryReturns, payments, supplierPayments, expenses, businessMembers, stockCounts, monthlyReviews, pharmacyFollowups] = await Promise.all([
     select("products", businessId),
     select("pharmacies", businessId),
     select("delivery_batches", businessId),
@@ -2238,8 +2322,6 @@ async function loadAll(businessId, role) {
     ownerOnly ? select("supplier_payments", businessId) : Promise.resolve([]),
     ownerOnly ? select("expenses", businessId) : Promise.resolve([]),
     select("business_members", businessId),
-    ownerOnly ? selectOptional("business_invites", businessId, missingInviteSchema) : Promise.resolve([]),
-    ownerOnly ? selectOptional("audit_logs", businessId, missingAuditSchema) : Promise.resolve([]),
     ownerOnly ? select("stock_counts", businessId) : Promise.resolve([]),
     ownerOnly ? select("monthly_reviews", businessId) : Promise.resolve([]),
     select("pharmacy_followups", businessId),
@@ -2256,12 +2338,35 @@ async function loadAll(businessId, role) {
     supplierPayments,
     expenses,
     businessMembers,
-    businessInvites,
-    auditLogs,
+    businessInvites: [],
+    auditLogs: [],
     stockCounts,
     monthlyReviews,
     pharmacyFollowups,
   };
+}
+
+async function loadTeamActivity(businessId) {
+  const loadRecentAuditLogs = async () => {
+    try {
+      let query = supabase.from("audit_logs").select("*").order("created_at", { ascending: false }).limit(100);
+      if (businessId) query = query.eq("business_id", businessId);
+      const { data, error } = await query;
+      if (error) {
+        if (missingAuditSchema(error)) return [];
+        throw error;
+      }
+      return Array.isArray(data) ? data : [];
+    } catch (error) {
+      if (missingAuditSchema(error)) return [];
+      throw error;
+    }
+  };
+  const [businessInvites, auditLogs] = await Promise.all([
+    selectOptional("business_invites", businessId, missingInviteSchema),
+    loadRecentAuditLogs(),
+  ]);
+  return { businessInvites, auditLogs };
 }
 
 async function acceptBusinessInvites(user) {

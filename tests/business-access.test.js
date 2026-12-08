@@ -61,11 +61,11 @@ assert.deepEqual(requestedBusinesses, ["b"]);
 assert.equal(pinnedApi.writes.length, 0);
 const inviteLookups = [], inviteWaits = [];
 const invitedContext = runInNewContext(`${functionSource("loadBusinessContext")}\nloadBusinessContext;`, {
-  supabase: client(), loadMemberships: async (userId, businessId) => { inviteLookups.push(businessId); return inviteLookups.length === 1 ? [] : [roster[0]]; },
+  supabase: client(), loadMemberships: async (userId, businessId) => { inviteLookups.push(businessId); return inviteLookups.length < 3 ? [] : [roster[0]]; },
   acceptBusinessInvites: async () => true, sleep: async (duration) => { inviteWaits.push(duration); }, missingTeamSchema: () => false,
 });
 assert.equal((await invitedContext(user, "b")).business.id, "b");
-assert.deepEqual(inviteLookups, ["b", "b"], "Invitation settlement retries must keep the same active business");
+assert.deepEqual(inviteLookups, ["b", "b", "b"], "Invitation settlement retries must keep the same active business");
 assert.deepEqual(inviteWaits, [250, 750]);
 
 assert.ok(functionSource("createBusinessContext"), "Business creation must be separate from checking access");
