@@ -1,8 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { CircleDollarSign, Wallet, Truck, ChevronRight, History, HandCoins, Layers, RotateCcw, MessageCircle, Copy, Check, Phone, MapPin, Box, Building2 } from "lucide-react";
-import { formatDisplayDate } from "./locale.js";
+import { formatDisplayDate, dashboardMonthLabel } from "./locale.js";
 import { today, balanceReportRows, stockReportRows, pharmacyStock, productName, pharmacyName, stockSpendingLimit } from "./reports.js";
-import { dashboardMonthLabel } from "./DashboardCharts.jsx";
 import { stockReconciliation, monthlyReviewChecks, reviewSourceHash, collectionRows, pharmacyStatement, lotStockRows } from "./operations.js";
 import { saveBusinessCheck } from "./data.js";
 import { serializeCsv } from "./csv.js";
@@ -184,6 +183,7 @@ export function DailyHome({ data, pharmacyId, setPharmacyId, recentIds = [], ope
       }}>{row.name}</button>)}</div>}
     </section>
     <div className="daily-actions" role="group" aria-label="Catat transaksi">
+      {!pharmacy && !needsSetup && <p className="muted daily-select-hint" role="status">Pilih apotek terlebih dahulu untuk mencatat transaksi.</p>}
       <button type="button" ref={firstAction} disabled={loading || !pharmacy} onClick={() => openQuick("Deliveries", pharmacyId)}>
         <span className="daily-action-icon tone-delivery" aria-hidden="true"><Truck aria-hidden="true" /></span>
         <span className="daily-action-copy"><span>Catat pengiriman</span><small>Kirim stok baru ke apotek</small></span>
@@ -210,7 +210,10 @@ export function DailyHome({ data, pharmacyId, setPharmacyId, recentIds = [], ope
 }
 
 export function SaveConfirmation({ notice, data, canEdit, onEdit, onClose, onQuick, businessName = "FIFA Herbal" }) {
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState("");
+  const copyTimer = useRef(null);
+  useEffect(() => () => clearTimeout(copyTimer.current), []);
+  useEffect(() => { clearTimeout(copyTimer.current); setCopyState(""); }, [notice?.receipt?.code, notice?.receipt?.savedAt, notice?.text]);
   const receipt = notice.state === "saved" && !notice.awaitingRefresh ? savedReceipt(data, notice.receipt) : null;
   const delivery = receipt?.kind === "delivery";
   const pharmacy = receipt ? data.pharmacies.find((row) => row.id === receipt.pharmacyId) : null;
@@ -220,10 +223,10 @@ export function SaveConfirmation({ notice, data, canEdit, onEdit, onClose, onQui
   const savedAt = receipt?.savedAt && new Date(receipt.savedAt);
   const time = savedAt && Number.isFinite(savedAt.getTime()) ? new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(savedAt) : "";
   async function handleCopy() {
-    if (await copyText(receiptMessage)) {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
+    clearTimeout(copyTimer.current);
+    const ok = await copyText(receiptMessage);
+    setCopyState(ok ? "copied" : "error");
+    copyTimer.current = setTimeout(() => setCopyState(""), 2400);
   }
   const followups = receipt && onQuick ? (
     receipt.kind === "sale"
@@ -238,7 +241,7 @@ export function SaveConfirmation({ notice, data, canEdit, onEdit, onClose, onQui
     {receipt ? <><span>{delivery ? "Pengiriman" : receipt.kind === "sale" ? "Penjualan" : "Pembayaran"} · {receipt.pharmacy}</span><b className="receipt-amount">{delivery ? `${numbers.format(receipt.units)} unit dikirim` : money.format(receipt.amount)}</b>{time && <time dateTime={receipt.savedAt}>{time} WIB</time>}{delivery && receiptLines}
       <div className="receipt-quick-actions">
         <a className="button-link secondary wa-button" href={waHref} target="_blank" rel="noopener noreferrer"><MessageCircle aria-hidden="true" /><span>Kirim WA</span></a>
-        <button type="button" className="secondary" onClick={handleCopy}>{copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}<span>{copied ? "Tersalin" : "Salin nota"}</span></button>
+        <button type="button" className="secondary" onClick={handleCopy}>{copyState === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}<span>{copyState === "copied" ? "Tersalin" : copyState === "error" ? "Gagal menyalin" : "Salin nota"}</span></button>
         {followups.map((step) => <button type="button" className="secondary" key={step.tab} onClick={() => onQuick(step.tab, receipt.pharmacyId)}>{step.label}</button>)}
       </div>
       <details className="receipt-details"><summary>Lihat catatan</summary><dl><div><dt>Kode</dt><dd>{receipt.code}</dd></div><div><dt>Tanggal transaksi</dt><dd>{formatDisplayDate(receipt.date)}</dd></div></dl>{!delivery && receiptLines}{receipt.notes && <p>{receipt.notes}</p>}{canEdit && <button type="button" className="secondary" onClick={() => onEdit(receipt)}>Perbaiki catatan</button>}</details>
@@ -432,7 +435,10 @@ function FollowupForm({ pharmacyId, followup, repair = null, businessId, run, ui
 
 function PharmacyStatement({ statement, businessName, followup, ui }) {
   const { Table, downloadFile } = ui;
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState("");
+  const copyTimer = useRef(null);
+  useEffect(() => () => clearTimeout(copyTimer.current), []);
+  useEffect(() => { clearTimeout(copyTimer.current); setCopyState(""); }, [statement.pharmacy.id, statement.asOf]);
   const waMessage = useMemo(() => formatStatementMessage(statement, businessName, followup), [statement, businessName, followup]);
   const waHref = whatsAppUrl(statement.pharmacy.phone_number, waMessage);
   const waDigits = normalizeWhatsAppPhone(statement.pharmacy.phone_number);
@@ -442,16 +448,21 @@ function PharmacyStatement({ statement, businessName, followup, ui }) {
     downloadFile(`ringkasan-tagihan-${statement.pharmacy.id}-${statement.asOf}.csv`, serializeCsv([[businessName], [statement.pharmacy.name, "Sampai tanggal", statement.asOf], ["Tanggal", "Referensi", "Jenis", "Penjualan (Rp)", "Pembayaran (Rp)", "Saldo (Rp)"], ...statement.rows.map((row) => [row.date, row.ref, row.type, row.debit, row.credit, row.balance])]), "text/csv;charset=utf-8;");
   }
   function print() {
-    const cleanup = () => document.body.classList.remove("printing-statement");
+    const previousTitle = document.title;
+    const cleanup = () => {
+      document.body.classList.remove("printing-statement");
+      document.title = previousTitle;
+    };
+    document.title = `Tagihan ${statement.pharmacy.name} — ${businessName || "FIFA Herbal"}`;
     document.body.classList.add("printing-statement");
     window.addEventListener("afterprint", cleanup, { once: true });
     try { window.print(); } catch (error) { cleanup(); throw error; }
   }
   async function handleCopy() {
-    if (await copyText(waMessage)) {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
+    clearTimeout(copyTimer.current);
+    const ok = await copyText(waMessage);
+    setCopyState(ok ? "copied" : "error");
+    copyTimer.current = setTimeout(() => setCopyState(""), 2400);
   }
   return <section id="pharmacy-statement" className="panel pharmacy-statement">
     <h3>{businessName} · Ringkasan tagihan</h3>
@@ -464,7 +475,7 @@ function PharmacyStatement({ statement, businessName, followup, ui }) {
     <dl className="statement-balances"><div><dt>Tagihan belum dibayar</dt><dd className={statement.outstanding > 0 ? "has-debt" : undefined}>{money.format(statement.outstanding)}</dd></div><div><dt>Kredit pelanggan</dt><dd>{money.format(statement.credit)}</dd></div></dl>
     <div className="workspace-actions statement-actions">
       <a className="button-link wa-button-primary" href={waHref} target="_blank" rel="noopener noreferrer"><MessageCircle aria-hidden="true" /><span>Kirim WhatsApp</span></a>
-      <button type="button" className="secondary" onClick={handleCopy}>{copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}<span>{copied ? "Tersalin" : "Salin tagihan"}</span></button>
+      <button type="button" className="secondary" onClick={handleCopy}>{copyState === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}<span>{copyState === "copied" ? "Tersalin" : copyState === "error" ? "Gagal menyalin" : "Salin tagihan"}</span></button>
       <button type="button" className="secondary" onClick={print}>Cetak / simpan PDF</button>
       <button type="button" className="secondary" onClick={download}>Unduh CSV</button>
     </div>

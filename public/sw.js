@@ -1,4 +1,8 @@
-const SHELL_CACHE = "herbal-shell-2026-12-08.2";
+const SHELL_CACHE = "herbal-shell-2026-12-08.3";
+
+function isShellAsset(pathname) {
+  return pathname.startsWith("/assets/") || pathname === "/manifest.webmanifest" || pathname.startsWith("/icons/");
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
@@ -7,8 +11,25 @@ self.addEventListener("install", (event) => {
     if (!response.ok) throw new Error("App shell could not be cached");
     await cache.put("/", response.clone());
     const html = await response.text();
-    const assets = [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map((match) => new URL(match[1], self.location.origin)).filter((url) => url.origin === self.location.origin && url.pathname.startsWith("/assets/"));
-    await cache.addAll(assets.map((url) => url.href));
+    const assetSet = new Set(
+      [...html.matchAll(/(?:src|href)="([^"]+)"/g)]
+        .map((match) => new URL(match[1], self.location.origin))
+        .filter((url) => url.origin === self.location.origin && isShellAsset(url.pathname))
+        .map((url) => url.href)
+    );
+    try {
+      const manifestRes = await fetch("/sw-assets.json", { cache: "reload" });
+      if (manifestRes?.ok) {
+        const list = JSON.parse(await manifestRes.text());
+        if (Array.isArray(list)) {
+          for (const item of list) {
+            const url = new URL(String(item), self.location.origin);
+            if (url.origin === self.location.origin && isShellAsset(url.pathname)) assetSet.add(url.href);
+          }
+        }
+      }
+    } catch { /* Fallback cleanly to HTML-linked assets if sw-assets.json is absent. */ }
+    await cache.addAll([...assetSet]);
     await self.skipWaiting();
   })());
 });
@@ -27,7 +48,7 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
   if (request.mode === "navigate") {
     event.respondWith(fetch(request).catch(async () => (await caches.match("/")) || Response.error()));
-  } else if (url.pathname.startsWith("/assets/")) {
+  } else if (isShellAsset(url.pathname)) {
     event.respondWith((async () => {
       const cached = await caches.match(request);
       if (cached) return cached;

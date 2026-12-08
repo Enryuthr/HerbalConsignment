@@ -1,5 +1,5 @@
 import { displayName, formatDisplayDate } from "./locale.js";
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Phone, MessageCircle, MapPin } from "lucide-react";
 import { balanceReportRows, stockReportRows, sales, productName, saleOmzet } from "./reports.js";
 import { normalizeWhatsAppPhone, whatsAppUrl, googleMapsUrl } from "./whatsapp.js";
@@ -9,15 +9,25 @@ const numbers = new Intl.NumberFormat("id-ID");
 
 export default function PharmacyDetail({ data, pharmacyId, openQuick, Table, Metric }) {
   const [view, setView] = useState("Stock");
-  const pharmacy = data.pharmacies.find((row) => row.id === pharmacyId);
-  if (!pharmacy) return <p role="status">Apotek ini tidak tersedia.</p>;
-  const balance = balanceReportRows(data, { pharmacyId }).find((row) => row.pharmacy_id === pharmacyId);
-  const balanceAmount = balance?.balance || 0;
-  const stock = stockReportRows(data, { pharmacyId });
-  const deliveryBatches = (data.deliveryBatches || []).filter((row) => row.pharmacy_id === pharmacyId && !row.voided_at).sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")) || String(b.code || "").localeCompare(String(a.code || "")));
-  const saleRows = sales(data).filter((row) => row.pharmacy_id === pharmacyId).sort((a, b) => b.date.localeCompare(a.date));
-  const payments = data.payments.filter((row) => row.pharmacy_id === pharmacyId).sort((a, b) => b.date.localeCompare(a.date));
-  const returns = data.inventoryReturns.filter((row) => row.pharmacy_id === pharmacyId).sort((a, b) => b.date.localeCompare(a.date));
+  const pharmacy = useMemo(() => data.pharmacies.find((row) => row.id === pharmacyId), [data.pharmacies, pharmacyId]);
+  const detail = useMemo(() => {
+    if (!pharmacy) return null;
+    const balance = balanceReportRows(data, { pharmacyId }).find((row) => row.pharmacy_id === pharmacyId);
+    const stock = stockReportRows(data, { pharmacyId });
+    const deliveryBatches = (data.deliveryBatches || []).filter((row) => row.pharmacy_id === pharmacyId && !row.voided_at).sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")) || String(b.code || "").localeCompare(String(a.code || "")));
+    const deliveryItemsByBatch = new Map();
+    for (const item of data.deliveryItems || []) {
+      const list = deliveryItemsByBatch.get(item.batch_id) || [];
+      list.push(item);
+      deliveryItemsByBatch.set(item.batch_id, list);
+    }
+    const saleRows = sales(data).filter((row) => row.pharmacy_id === pharmacyId).sort((a, b) => b.date.localeCompare(a.date));
+    const payments = data.payments.filter((row) => row.pharmacy_id === pharmacyId).sort((a, b) => b.date.localeCompare(a.date));
+    const returns = data.inventoryReturns.filter((row) => row.pharmacy_id === pharmacyId).sort((a, b) => b.date.localeCompare(a.date));
+    return { balanceAmount: balance?.balance || 0, stock, deliveryBatches, deliveryItemsByBatch, saleRows, payments, returns };
+  }, [data, pharmacyId, pharmacy]);
+  if (!pharmacy || !detail) return <p role="status">Apotek ini tidak tersedia.</p>;
+  const { balanceAmount, stock, deliveryBatches, deliveryItemsByBatch, saleRows, payments, returns } = detail;
   const tabLabel = (tab) => ({ Stock: "Stok", Deliveries: "Pengiriman", Sales: "Penjualan", Payments: "Pembayaran", Returns: "Retur" }[tab] || displayName(tab));
   const waDigits = normalizeWhatsAppPhone(pharmacy.phone_number);
   const mapsHref = googleMapsUrl(pharmacy.address);
@@ -34,7 +44,7 @@ export default function PharmacyDetail({ data, pharmacyId, openQuick, Table, Met
     <div className="view-tabs" role="group" aria-label="Aktivitas apotek">{["Stock", "Deliveries", "Sales", "Payments", "Returns"].map((tab) => <button type="button" className="secondary" aria-pressed={view === tab} key={tab} onClick={() => setView(tab)}>{tabLabel(tab)}</button>)}</div>
     {view === "Stock" && <Table className="inventory-table" headers={["Produk", "Sisa stok (unit)"]} rows={stock} render={(row) => [row.product, `${numbers.format(row.remaining)} unit`]} />}
     {view === "Deliveries" && <Table headers={["Tanggal", "Kode", "Produk dikirim", "Catatan"]} rows={deliveryBatches} render={(row) => {
-      const items = (data.deliveryItems || []).filter((item) => item.batch_id === row.id);
+      const items = deliveryItemsByBatch.get(row.id) || [];
       const summary = items.map((item) => `${productName(data, item.product_id)} · ${numbers.format(item.quantity_sent)} unit`).join(", ");
       return [formatDisplayDate(row.date), row.code, summary || "—", row.notes];
     }} />}

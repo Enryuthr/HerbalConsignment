@@ -130,3 +130,18 @@ export function DashboardRanking({ rows, format, onSelect, resetKey }) {
     {rows.length > 10 && <button type="button" className="secondary ranking-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? "Tampilkan 10" : `Tampilkan ${rows.length}`}</button>}
   </>;
 }
+
+export function DashboardChartsGrid({ charts, month, currentMonth, periodKey, Table }) {
+  return <section className="dashboard-chart-grid" aria-label="Grafik kinerja usaha">
+    {charts.map((chart) => <details className="panel dashboard-chart" key={chart.id} data-chart={chart.id} aria-labelledby={`dashboard-${chart.id}-title`}>
+      <summary className="dashboard-chart-summary"><h3 id={`dashboard-${chart.id}-title`}>{chart.title}</h3><span className="chart-period">{chart.series ? "6 bulan" : dashboardMonthLabel(month, true)}</span></summary>
+      <div className="dashboard-chart-body">
+        {chart.description && <p className="muted chart-description">{chart.description}</p>}
+        {chart.rows == null ? <p className="empty-state">Belum dialokasikan ke apotek.</p> : chart.series
+          ? <DashboardTrend title={chart.title} rows={chart.rows} series={chart.series} format={chart.format} unit={chart.unit} line={chart.line} extra={chart.extra} currentMonth={currentMonth} />
+          : <DashboardRanking rows={chart.rows} format={chart.format} onSelect={chart.onSelect} resetKey={periodKey} />}
+        {chart.rows && <details className="chart-records"><summary>{chart.details || "Rincian angka"}</summary><Table paginate={false} headers={chart.headers} rows={chart.rows} render={chart.render || ((row) => [chart.onSelect ? <button type="button" className="text-link" onClick={() => chart.onSelect(row.id)}>{row.label}</button> : row.label, chart.format(row.value)])} /></details>}
+      </div>
+    </details>)}
+  </section>;
+}

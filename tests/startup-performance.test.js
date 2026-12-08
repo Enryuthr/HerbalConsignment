@@ -18,9 +18,9 @@ function functionSource(name) {
   return mainSource.slice(start, Math.min(...ends));
 }
 
-// 1. Paired version bump 2026-12-08.2
-assert.equal(mainSource.match(/const APP_VERSION = "([^"]+)";/)?.[1], "2026-12-08.2");
-assert.equal(swSource.match(/const SHELL_CACHE = "herbal-shell-([^"]+)";/)?.[1], "2026-12-08.2");
+// 1. Paired version bump 2026-12-08.3
+assert.equal(mainSource.match(/const APP_VERSION = "([^"]+)";/)?.[1], "2026-12-08.3");
+assert.equal(swSource.match(/const SHELL_CACHE = "herbal-shell-([^"]+)";/)?.[1], "2026-12-08.3");
 
 // 2. loadBusinessContext: 1 round-trip when existing member row includes joined businesses(*)
 let inviteCalls = 0;

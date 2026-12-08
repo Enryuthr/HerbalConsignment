@@ -1,4 +1,4 @@
-# FIFA Herbal — Botanical Ledger Design System (`v2026-12-08.1`)
+# FIFA Herbal — Botanical Ledger Design System (`v2026-12-08.3`)
 
 ## 1. Visual Theme & Identity
 
@@ -41,9 +41,9 @@ Both typefaces are bundled locally via Fontsource (zero runtime CDN dependencies
 - **Borders:** `--line: #2b3831`, `--line-strong: #6d7b70` (3.75:1 on `--surface`).
 - **Ink & Accents:** `--ink: #f2ede2` (14.29:1), `--muted: #a4b0a6` (7.42:1 / 6.60:1 on soft), `--primary: #89cfa8` (`--on-primary: #0e2318`, 9.08:1), `--amber: #eeb360` (8.94:1 / 8.20:1 on `#2f2315`), `--brand: #f29584` (7.47:1), `--chart-secondary: #84b8dc`.
 
-### Browser Chrome & Favicon
-- `<meta name="theme-color">` syncs dynamically between `#f6f2ea` (Light) and `#101613` (Dark).
-- Inline SVG `<link rel="icon">` renders a gold-framed `#17503b` botanical leaf seal.
+### Browser Chrome, PWA Manifest & Icons
+- `<meta name="theme-color">` syncs dynamically between `#f6f2ea` (Light) and `#101613` (Dark), including during initial boot before React mounts.
+- Inline SVG `<link rel="icon">` renders a gold-framed `#17503b` botanical leaf seal; installable PWA support ships `public/manifest.webmanifest` paired with antialiased PNG icons (`public/icons/icon-192.png`, `icon-512.png`, `apple-touch-icon-180.png`) and offline lazy-chunk precaching via `sw-assets.json`.
 
 ---
 
@@ -76,4 +76,5 @@ Both typefaces are bundled locally via Fontsource (zero runtime CDN dependencies
 - `touch-action: manipulation` on interactive controls; `overscroll-behavior: none` scoped strictly to `@media (pointer: fine)` so mobile pull-to-refresh remains intact.
 - Native `<select option>` explicitly declares `background-color` and `color` for Windows dark-mode readability.
 - Destructive voids/deletes and team member renames use accessible in-app `<Dialog compact>` modals instead of native browser alerts/prompts.
-- `@media (prefers-reduced-motion: reduce)` disables transitions and hover/active transforms globally.
+- `@media (hover: hover) and (pointer: fine)` gates decorative hover transforms/fills so mobile taps never leave sticky hover states; `.lookup-options` popovers animate from `var(--transform-origin)`.
+- `@media (prefers-reduced-motion: reduce)` removes animations and transforms while preserving subtle color/opacity state feedback (`140ms`).

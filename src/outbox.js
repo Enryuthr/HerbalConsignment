@@ -70,16 +70,31 @@ export function createOutbox({ storage, send, isOnline = () => true, isActive = 
     }
   }
   async function flush(scope, { retryFailed = false } = {}) {
-    if (running.has(scope)) return running.get(scope);
+    if (running.has(scope)) {
+      if (!retryFailed) return running.get(scope);
+      const first = await running.get(scope);
+      return first + await flush(scope, { retryFailed: true });
+    }
     const job = (async () => {
       let saved = 0;
       const seen = new Set();
+      const blockedPharmacies = new Set();
+      let blockedGlobal = false;
       while (isOnline() && isActive(scope)) {
         const current = entries(scope);
-        let entry = current.find((row) => !seen.has(row.id));
+        let entry = current.find((row) => {
+          if (seen.has(row.id) || blockedGlobal) return false;
+          const pharmacyId = row.args?.p_document?.pharmacy_id || "";
+          return !(pharmacyId && blockedPharmacies.has(pharmacyId));
+        });
         if (!entry) break;
         seen.add(entry.id);
-        if (entry.status === "failed" && !retryFailed) break;
+        const pharmacyId = entry.args?.p_document?.pharmacy_id || "";
+        if (entry.status === "failed" && !retryFailed) {
+          if (pharmacyId) { blockedPharmacies.add(pharmacyId); continue; }
+          blockedGlobal = true;
+          break;
+        }
         if (entry.status === "failed") {
           const retry = { ...entry, status: "pending", error: "" };
           if (!updateEntry(scope, entry, retry)) continue;
@@ -88,7 +103,9 @@ export function createOutbox({ storage, send, isOnline = () => true, isActive = 
         try { await transmit(scope, entry); saved++; }
         catch (error) {
           if ("confirmedResult" in error) { saved++; break; }
-          if (!isConnectionFailure(error)) updateEntry(scope, entry, { ...entry, status: "failed", error: error.message || "Perlu diperiksa sebelum dikirim ulang." });
+          if (isConnectionFailure(error)) break;
+          updateEntry(scope, entry, { ...entry, status: "failed", error: error.message || "Perlu diperiksa sebelum dikirim ulang." });
+          if (pharmacyId) { blockedPharmacies.add(pharmacyId); continue; }
           break;
         }
       }

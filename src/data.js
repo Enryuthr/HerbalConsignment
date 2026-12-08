@@ -2,6 +2,7 @@ import { supabase } from "./supabase.js";
 import { createOutbox } from "./outbox.js";
 
 let writeScope = "";
+let writeVerified = false;
 const send = async (name, args) => {
   const { data, error } = await supabase.rpc(name, args);
   if (error) throw error;
@@ -11,12 +12,13 @@ export const pendingWrites = createOutbox({
   storage: () => globalThis.localStorage,
   send,
   isOnline: () => globalThis.navigator?.onLine !== false,
-  isActive: (scope) => scope === writeScope,
+  isActive: (scope) => writeVerified && scope === writeScope,
   onChange: (scope) => { if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("herbal-pending-change", { detail: scope })); },
 });
 
-export function setWriteContext(userId, businessId) {
+export function setWriteContext(userId, businessId, verified = true) {
   writeScope = userId && businessId ? `${userId}:${businessId}` : "";
+  writeVerified = Boolean(writeScope && verified);
 }
 
 async function rpc(name, args, repair = false) {

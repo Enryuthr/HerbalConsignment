@@ -3,9 +3,14 @@ import { formatDisplayDate } from "./locale.js";
 const money = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
 const numbers = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 });
 
+function sanitizeBoldSpan(value) {
+  return String(value || "").replace(/[*_~`]+/g, "").replace(/\s+/g, " ").trim();
+}
+
 export function normalizeWhatsAppPhone(phone) {
   const digits = String(phone || "").replace(/\D/g, "");
   if (digits.length < 8) return "";
+  if (digits.startsWith("620")) return `62${digits.slice(3)}`;
   if (digits.startsWith("62")) return digits;
   if (digits.startsWith("0")) return `62${digits.slice(1)}`;
   if (digits.startsWith("8")) return `62${digits}`;
@@ -26,8 +31,9 @@ export function googleMapsUrl(address) {
 
 export function formatStatementMessage(statement, businessName = "FIFA Herbal", followup = null) {
   if (!statement?.pharmacy) return "";
+  const brand = sanitizeBoldSpan(businessName) || "FIFA Herbal";
   const lines = [
-    `*Ringkasan Tagihan — ${businessName || "FIFA Herbal"}*`,
+    `*Ringkasan Tagihan — ${brand}*`,
     `Apotek: ${statement.pharmacy.name}`,
     `Per tanggal: ${formatDisplayDate(statement.asOf)}`,
     "",
@@ -57,7 +63,7 @@ export function formatStatementMessage(statement, businessName = "FIFA Herbal", 
 
 export function formatReceiptMessage(receipt, businessName = "FIFA Herbal") {
   if (!receipt) return "";
-  const brand = businessName || "FIFA Herbal";
+  const brand = sanitizeBoldSpan(businessName) || "FIFA Herbal";
   const header = receipt.kind === "delivery"
     ? `*Nota Pengiriman — ${brand}*`
     : receipt.kind === "sale"

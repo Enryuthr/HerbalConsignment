@@ -21,10 +21,34 @@ function supabasePreconnect(url) {
   };
 }
 
+function swAssetsManifest() {
+  return {
+    name: "sw-assets-manifest",
+    generateBundle(_options, bundle) {
+      const assets = new Set([
+        "/manifest.webmanifest",
+        "/icons/icon-192.png",
+        "/icons/icon-512.png",
+        "/icons/apple-touch-icon-180.png",
+      ]);
+      for (const fileName of Object.keys(bundle)) {
+        if (fileName.startsWith("assets/") && (fileName.endsWith(".js") || fileName.endsWith(".css"))) {
+          assets.add(`/${fileName}`);
+        }
+      }
+      this.emitFile({
+        type: "asset",
+        fileName: "sw-assets.json",
+        source: JSON.stringify([...assets].sort(), null, 2),
+      });
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "VITE_");
   return {
-    plugins: [react(), supabasePreconnect(env.VITE_SUPABASE_URL || process.env.VITE_SUPABASE_URL)],
+    plugins: [react(), supabasePreconnect(env.VITE_SUPABASE_URL || process.env.VITE_SUPABASE_URL), swAssetsManifest()],
     build: {
       rollupOptions: {
         output: {

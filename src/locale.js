@@ -28,6 +28,18 @@ const displayLabels = {
 };
 
 const shortDateFormatter = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const shortMonthFormatter = new Intl.DateTimeFormat("id-ID", { month: "short", year: "2-digit", timeZone: "UTC" });
+const mediumMonthFormatter = new Intl.DateTimeFormat("id-ID", { month: "short", year: "numeric", timeZone: "UTC" });
+const compactMonthFormatter = new Intl.DateTimeFormat("id-ID", { month: "short", timeZone: "UTC" });
+const longMonthFormatter = new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric", timeZone: "UTC" });
+
+export function dashboardMonthLabel(month, short = false) {
+  if (!month || !/^\d{4}-(0[1-9]|1[0-2])$/.test(String(month))) return String(month || "");
+  const date = new Date(`${month}-01T00:00:00Z`);
+  if (short === "compact") return compactMonthFormatter.format(date);
+  if (short === "medium") return mediumMonthFormatter.format(date);
+  return (short ? shortMonthFormatter : longMonthFormatter).format(date);
+}
 
 export function displayName(value) {
   return Object.hasOwn(displayLabels, value) ? displayLabels[value] : value;
