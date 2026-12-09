@@ -349,26 +349,54 @@ function stockAgeSummary(data, asOf, pharmacyId) {
   const cutoff = asOf === monthEnd(asOf.slice(0, 7)) || sameDay > earlierEnd ? earlierEnd : sameDay;
   const positions = new Map();
   const deliveryMonths = new Set();
+  let totalStockUnits = 0;
+  let totalStockPurchaseValue = 0;
+  let totalStockSellingValue = 0;
   for (const lot of remainingStockLots(data, { endDate: asOf })) {
-    if (lot.date > cutoff || (pharmacyId && lot.pharmacy_id !== pharmacyId)) continue;
+    if (pharmacyId && lot.pharmacy_id !== pharmacyId) continue;
+    const purchasePrice = priceFor(data, lot, "purchase_price");
+    const sellingPrice = priceFor(data, lot, "selling_price");
+    const lotPurchaseValue = lot.remaining * purchasePrice;
+    const lotSellingValue = lot.remaining * sellingPrice;
+    totalStockUnits += lot.remaining;
+    totalStockPurchaseValue += lotPurchaseValue;
+    totalStockSellingValue += lotSellingValue;
+    if (lot.date > cutoff) continue;
+    const lotUnpricedUnits = purchasePrice > 0 ? 0 : lot.remaining;
     const key = stockKey(lot);
     const position = positions.get(key) || {
       id: key, pharmacy_id: lot.pharmacy_id, product_id: lot.product_id,
       pharmacy: pharmacyName(data, lot.pharmacy_id), product: productName(data, lot.product_id),
-      oldestDelivery: lot.date, units: 0, byDeliveryMonth: {},
+      oldestDelivery: lot.date, units: 0, purchaseValue: 0, sellingValue: 0, unpricedUnits: 0, byDeliveryMonth: {},
     };
     const month = lot.date.slice(0, 7);
-    const shipment = position.byDeliveryMonth[month] || { oldestDelivery: lot.date, units: 0 };
+    const shipment = position.byDeliveryMonth[month] || { oldestDelivery: lot.date, units: 0, purchaseValue: 0, sellingValue: 0, unpricedUnits: 0 };
     shipment.units += lot.remaining;
+    shipment.purchaseValue += lotPurchaseValue;
+    shipment.sellingValue += lotSellingValue;
+    shipment.unpricedUnits += lotUnpricedUnits;
     if (lot.date < shipment.oldestDelivery) shipment.oldestDelivery = lot.date;
     position.byDeliveryMonth[month] = shipment;
     deliveryMonths.add(month);
     position.units += lot.remaining;
+    position.purchaseValue += lotPurchaseValue;
+    position.sellingValue += lotSellingValue;
+    position.unpricedUnits += lotUnpricedUnits;
     if (lot.date < position.oldestDelivery) position.oldestDelivery = lot.date;
     positions.set(key, position);
   }
   const rows = [...positions.values()].sort((a, b) => a.oldestDelivery.localeCompare(b.oldestDelivery) || b.units - a.units || a.pharmacy.localeCompare(b.pharmacy) || a.product.localeCompare(b.product));
-  return { asOf, cutoff, minimumMonths, rows, deliveryMonths: [...deliveryMonths].sort(), units: sum(rows, "units") };
+  return {
+    asOf, cutoff, minimumMonths, rows,
+    deliveryMonths: [...deliveryMonths].sort(),
+    units: sum(rows, "units"),
+    purchaseValue: sum(rows, "purchaseValue"),
+    sellingValue: sum(rows, "sellingValue"),
+    unpricedUnits: sum(rows, "unpricedUnits"),
+    totalStockUnits,
+    totalStockPurchaseValue,
+    totalStockSellingValue,
+  };
 }
 
 export function groupAgedStock(rows, groupBy, deliveryMonth, sort = "highest") {
@@ -377,13 +405,25 @@ export function groupAgedStock(rows, groupBy, deliveryMonth, sort = "highest") {
     const shipment = deliveryMonth ? row.byDeliveryMonth[deliveryMonth] : row;
     if (!shipment) continue;
     const id = row[`${groupBy}_id`];
-    const group = groups.get(id) || { id, label: row[groupBy], units: 0, rows: [] };
+    const group = groups.get(id) || { id, label: row[groupBy], units: 0, purchaseValue: 0, sellingValue: 0, unpricedUnits: 0, rows: [] };
+    const purchaseValue = Number(shipment.purchaseValue || 0);
+    const sellingValue = Number(shipment.sellingValue || 0);
+    const unpricedUnits = Number(shipment.unpricedUnits || 0);
     group.units += shipment.units;
-    group.rows.push(deliveryMonth ? { ...row, ...shipment } : row);
+    group.purchaseValue += purchaseValue;
+    group.sellingValue += sellingValue;
+    group.unpricedUnits += unpricedUnits;
+    group.rows.push(deliveryMonth ? { ...row, ...shipment, purchaseValue, sellingValue, unpricedUnits } : { ...row, purchaseValue, sellingValue, unpricedUnits });
     groups.set(id, group);
   }
-  const direction = sort === "lowest" ? 1 : -1;
   const compare = (a, b, key) => {
+    if (sort === "value_highest") {
+      return (b.purchaseValue - a.purchaseValue) || (b.sellingValue - a.sellingValue) || (b.units - a.units) || idCollator.compare(a[key], b[key]);
+    }
+    if (sort === "value_lowest") {
+      return (a.purchaseValue - b.purchaseValue) || (a.sellingValue - b.sellingValue) || (a.units - b.units) || idCollator.compare(a[key], b[key]);
+    }
+    const direction = sort === "lowest" ? 1 : -1;
     const countOrder = sort === "name" ? 0 : direction * (a.units - b.units);
     return countOrder || idCollator.compare(a[key], b[key]);
   };

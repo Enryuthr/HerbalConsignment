@@ -187,12 +187,12 @@ const agedDashboard = renderToStaticMarkup(React.createElement(ui.Dashboard, {
   ...props, filters: { month: "2025-06" }, data: { ...data, deliveryBatches: [{ ...data.deliveryBatches[0], date: "2025-03-31" }] },
 }));
 const agingPanel = agedDashboard.match(/<details class="panel dashboard-aged-stock"[^>]*>[\s\S]*?<\/details>/)?.[0] || "";
-assert.match(agingPanel, /Stok 3 bulan ke atas<\/h3><\/div><span class="chart-period aged-stock-total" aria-live="polite">20 unit<\/span>/);
+assert.match(agingPanel, /Stok 3 bulan ke atas<\/h3><\/div><span class="chart-period aged-stock-total" aria-live="polite"><span class="aged-stock-total-part">20 unit<\/span><span class="aged-stock-sep" aria-hidden="true">·<\/span><span class="aged-stock-total-part">Rp\s*200\.000<\/span><\/span>/);
 assert.match(agingPanel, /aria-pressed="true">Per produk<\/button>/);
 assert.match(agingPanel, /aria-pressed="false">Per apotek<\/button>/);
 assert.match(agingPanel, /<label>Bulan pengiriman<select><option value="" selected="">Semua bulan<\/option><option value="2025-03">Maret 2025<\/option>/);
-assert.match(agingPanel, /<label>Urutkan<select><option value="highest" selected="">Unit terbanyak<\/option><option value="lowest">Unit tersedikit<\/option><option value="name">Nama A–Z<\/option>/);
-assert.match(agingPanel, /<strong>Produk herbal contoh dengan nama yang panjang<\/strong><span class="chart-period">20 unit<\/span>/);
+assert.match(agingPanel, /<label>Urutkan<select><option value="highest" selected="">Unit terbanyak<\/option><option value="lowest">Unit tersedikit<\/option><option value="value_highest">Nilai tertinggi<\/option><option value="value_lowest">Nilai terendah<\/option><option value="name">Nama A–Z<\/option>/);
+assert.match(agingPanel, /<strong>Produk herbal contoh dengan nama yang panjang<\/strong><span class="aged-stock-row-meta"><span class="aged-stock-row-units">20 unit<\/span><span class="aged-stock-row-values"><strong class="aged-stock-row-modal">Rp\s*200\.000<\/strong><small class="aged-stock-row-selling">Jual Rp\s*360\.000<\/small><\/span><\/span>/);
 assert.match(agingPanel, /<time class="aged-stock-date" datetime="2025-03-31"/i);
 assert.match(agingPanel, /<button type="button" class="text-link">Apotek contoh dengan nama yang cukup panjang<\/button>/);
 assert.doesNotMatch(agingPanel.split(">")[0], /\bopen\b/, "Keep the dashboard compact with aged-stock details collapsed");
@@ -204,7 +204,7 @@ const juneDashboard = renderToStaticMarkup(React.createElement(ui.Dashboard, {
   },
 }));
 const juneAgingPanel = juneDashboard.match(/<details class="panel dashboard-aged-stock"[^>]*>[\s\S]*?<\/details>/)?.[0] || "";
-assert.match(juneAgingPanel, /Kiriman Juni 2026<\/small><\/div><span class="chart-period aged-stock-total" aria-live="polite">16 unit<\/span>/, "The default total is June stock remaining after sales and returns, excluding July shipments");
+assert.match(juneAgingPanel, /Kiriman Juni 2026<\/small><\/div><span class="chart-period aged-stock-total" aria-live="polite"><span class="aged-stock-total-part">16 unit<\/span><span class="aged-stock-sep" aria-hidden="true">·<\/span><span class="aged-stock-total-part">Rp\s*160\.000<\/span><\/span>/, "The default total is June stock remaining after sales and returns, excluding July shipments");
 assert.match(juneAgingPanel, /<option value="2026-06" selected="">Juni 2026<\/option><option value="2026-07">Juli 2026<\/option>/);
 assert.match(juneAgingPanel, /data-label="Sisa stok lama \(unit\)">16<\/td>/, "The summary and details show the same remaining units");
 assert.doesNotMatch(pages.Finance, /metric-breakdown/, "Other report cards keep their existing layout");

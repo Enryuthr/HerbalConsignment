@@ -7,9 +7,11 @@ import { saveBusinessCheck } from "./data.js";
 import { serializeCsv } from "./csv.js";
 import { savedReceipt, pendingPharmacyDelta } from "./dailyWorkflow.js";
 import { normalizeWhatsAppPhone, whatsAppUrl, googleMapsUrl, formatStatementMessage, formatReceiptMessage } from "./whatsapp.js";
+import { prefersReducedMotion } from "./motion.js";
 
 const money = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
 const numbers = new Intl.NumberFormat("id-ID");
+function PlainValue({ value }) { return value ?? ""; }
 
 function installmentAmount(rawValue) {
   const value = rawValue.trim().replace(/^Rp\s*/i, "");
@@ -48,7 +50,8 @@ async function copyText(text) {
   }
 }
 
-export function StockSpendingLimit({ data, scope, ready }) {
+export function StockSpendingLimit({ data, scope, ready, AnimatedValue }) {
+  const Val = AnimatedValue || PlainValue;
   const month = today().slice(0, 7);
   const storageKey = scope ? `herbal_stock_installment:${scope}` : "";
   const [installment, setInstallment] = useState(() => {
@@ -85,10 +88,10 @@ export function StockSpendingLimit({ data, scope, ready }) {
   }
 
   return <section className="panel stock-limit">
-    <h3>{installment ? "Perkiraan batas bayar stok" : "Batas bayar stok sebelum cicilan"}</h3>
+    <h3 key={installment ? "with-loan" : "base"} className="text-swap">{installment ? "Perkiraan batas bayar stok" : "Batas bayar stok sebelum cicilan"}</h3>
     <p className="muted stock-limit-period">{dashboardMonthLabel(month)} · Seluruh usaha</p>
     <div className="stock-limit-result" role="status">{estimate
-      ? <strong>{money.format(estimate.limit)}</strong>
+      ? <strong><Val value={money.format(estimate.limit)} /></strong>
       : <span className="muted">{ready ? "Belum ada riwayat setoran bulanan." : "Riwayat kas belum tersedia."}</span>}
     </div>
     {estimate && <p className="muted">Mencakup seluruh pembayaran stok, termasuk tagihan pemasok. Cek saldo sebelum membayar.</p>}
@@ -98,7 +101,7 @@ export function StockSpendingLimit({ data, scope, ready }) {
         <p className="muted">Sejak {dashboardMonthLabel(estimate.firstMonth)} hingga {dashboardMonthLabel(estimate.lastMonth)}. Rata-rata setoran bulanan dikurangi pengeluaran bulanan tertinggi{installment ? " dan cicilan yang jatuh tempo bulan ini" : ""}.</p>
       </details>}
       {storageKey && <details ref={installmentDetails}>
-        <summary className="dashboard-chart-summary"><span>{installment ? "Ubah cicilan" : "Atur cicilan"}</span></summary>
+        <summary className="dashboard-chart-summary"><span key={installment ? "edit" : "add"}>{installment ? "Ubah cicilan" : "Atur cicilan"}</span></summary>
         <form className="stock-limit-settings" onSubmit={saveInstallment}>
           <label>Cicilan per bulan (Rp)<input name="amount" inputMode="numeric" autoComplete="off" placeholder="500.000…" defaultValue={installment ? numbers.format(installment.amount) : ""} required /></label>
           <label>Bulan terakhir (opsional)<input name="endMonth" type="month" autoComplete="off" defaultValue={installment?.endMonth || ""} /></label>
@@ -112,7 +115,8 @@ export function StockSpendingLimit({ data, scope, ready }) {
 }
 
 export function DailyHome({ data, pharmacyId, setPharmacyId, recentIds = [], openQuick, openPharmacy, navigate, ui, loading = false, pendingEntries = [], isOwner = false }) {
-  const { Lookup } = ui;
+  const { Lookup, AnimatedValue } = ui;
+  const Val = AnimatedValue || PlainValue;
   const firstAction = useRef(null);
   const pharmacy = data.pharmacies.find((row) => row.id === pharmacyId);
   const recent = recentIds.filter((id) => id !== pharmacyId).map((id) => data.pharmacies.find((row) => row.id === id)).filter(Boolean);
@@ -161,18 +165,18 @@ export function DailyHome({ data, pharmacyId, setPharmacyId, recentIds = [], ope
       {pharmacy && <>
         <dl className="active-pharmacy-summary">
           <div>
-            <dt>{balance < 0 ? "Kredit pelanggan" : "Sisa tagihan"}{pending.balancePendingCount > 0 && <span className="pending-inline-badge"> · +antrean</span>}</dt>
-            <dd className={balance > 0 ? "has-debt" : undefined}>{money.format(Math.abs(balance))}</dd>
+            <dt key={balance < 0 ? "credit" : "due"} className="text-swap">{balance < 0 ? "Kredit pelanggan" : "Sisa tagihan"}{pending.balancePendingCount > 0 && <span className="pending-inline-badge"> · +antrean</span>}</dt>
+            <dd className={balance > 0 ? "has-debt" : undefined}><Val value={money.format(Math.abs(balance))} /></dd>
           </div>
           <div>
             <dt>Stok tercatat{pending.stockPendingCount > 0 && <span className="pending-inline-badge"> · +antrean</span>}</dt>
-            <dd>{numbers.format(stock)} unit</dd>
+            <dd><Val value={`${numbers.format(stock)} unit`} /></dd>
           </div>
         </dl>
-        {skuStock.length > 0 && <div className="active-pharmacy-stock" aria-label="Stok di apotek ini">
+        {skuStock.length > 0 && <div key={pharmacyId} className="active-pharmacy-stock" aria-label="Stok di apotek ini">
           <span className="active-pharmacy-stock-label">Stok di apotek ini</span>
           <div className="active-pharmacy-stock-pills">
-            {skuStock.slice(0, 6).map((item) => <span className={`sku-pill${item.remaining <= 5 ? " low" : ""}`} key={item.product_id}><span>{item.product}</span><b>{numbers.format(item.remaining)}</b></span>)}
+            {skuStock.slice(0, 6).map((item, idx) => <span className={`sku-pill${item.remaining <= 5 ? " low" : ""}`} style={{ "--i": idx }} key={item.product_id}><span>{item.product}</span><b>{numbers.format(item.remaining)}</b></span>)}
             {skuStock.length > 6 && <button type="button" className="text-link sku-more" onClick={() => openPharmacy(pharmacyId)}>+{numbers.format(skuStock.length - 6)} lainnya</button>}
           </div>
         </div>}
@@ -241,7 +245,7 @@ export function SaveConfirmation({ notice, data, canEdit, onEdit, onClose, onQui
     {receipt ? <><span>{delivery ? "Pengiriman" : receipt.kind === "sale" ? "Penjualan" : "Pembayaran"} · {receipt.pharmacy}</span><b className="receipt-amount">{delivery ? `${numbers.format(receipt.units)} unit dikirim` : money.format(receipt.amount)}</b>{time && <time dateTime={receipt.savedAt}>{time} WIB</time>}{delivery && receiptLines}
       <div className="receipt-quick-actions">
         <a className="button-link secondary wa-button" href={waHref} target="_blank" rel="noopener noreferrer"><MessageCircle aria-hidden="true" /><span>Kirim WA</span></a>
-        <button type="button" className="secondary" onClick={handleCopy}>{copyState === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}<span>{copyState === "copied" ? "Tersalin" : copyState === "error" ? "Gagal menyalin" : "Salin nota"}</span></button>
+        <button type="button" className="secondary" onClick={handleCopy}><span key={`icon-${copyState || "idle"}`} className="icon-swap" aria-hidden="true">{copyState === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}</span><span key={`txt-${copyState || "idle"}`} className="text-swap">{copyState === "copied" ? "Tersalin" : copyState === "error" ? "Gagal menyalin" : "Salin nota"}</span></button>
         {followups.map((step) => <button type="button" className="secondary" key={step.tab} onClick={() => onQuick(step.tab, receipt.pharmacyId)}>{step.label}</button>)}
       </div>
       <details className="receipt-details"><summary>Lihat catatan</summary><dl><div><dt>Kode</dt><dd>{receipt.code}</dd></div><div><dt>Tanggal transaksi</dt><dd>{formatDisplayDate(receipt.date)}</dd></div></dl>{!delivery && receiptLines}{receipt.notes && <p>{receipt.notes}</p>}{canEdit && <button type="button" className="secondary" onClick={() => onEdit(receipt)}>Perbaiki catatan</button>}</details>
@@ -324,14 +328,15 @@ function StockCountForm({ data, businessId, run, ui, fresh }) {
     <h4 className="wide">Catat hasil hitung fisik</h4><Field label="Tanggal hitung" type="date" value={form.date} set={(date) => setForm({ ...form, date })} max={today()} required />
     <Lookup label="Apotek" value={form.pharmacy_id} set={(pharmacy_id) => setForm({ ...form, pharmacy_id })} options={data.pharmacies} required /><Lookup label="Produk" value={form.product_id} set={(product_id) => setForm({ ...form, product_id })} options={data.products} required />
     <Field label="Jumlah fisik (unit)" type="number" min="0" max="2147483647" hint={expectedStock != null ? `Tercatat di sistem: ${numbers.format(expectedStock)} unit` : undefined} value={form.quantity_counted} set={(quantity_counted) => setForm({ ...form, quantity_counted })} required />
-    {variance != null && <div className={`wide payment-preview${variance !== 0 ? " warning" : ""}`} role="status"><span>{variance === 0 ? "Cocok dengan catatan sistem" : variance > 0 ? "Lebih banyak dari catatan sistem" : "Lebih sedikit dari catatan sistem"}</span><strong>{variance === 0 ? "Selisih 0 unit" : `${variance > 0 ? "+" : ""}${numbers.format(variance)} unit`}</strong></div>}
+    {variance != null && <div className={`wide payment-preview${variance !== 0 ? " warning" : ""}`} role="status"><span key={variance === 0 ? "match" : variance > 0 ? "over" : "under"} className="text-swap">{variance === 0 ? "Cocok dengan catatan sistem" : variance > 0 ? "Lebih banyak dari catatan sistem" : "Lebih sedikit dari catatan sistem"}</span><strong key={variance} className="text-swap">{variance === 0 ? "Selisih 0 unit" : `${variance > 0 ? "+" : ""}${numbers.format(variance)} unit`}</strong></div>}
     <Field label="Catatan pemeriksaan" value={form.notes} set={(notes) => setForm({ ...form, notes })} wide textarea />
     {fresh ? <Actions actionLabel="Simpan hasil hitung" /> : <p className="form-hint wide">Perbarui data terlebih dahulu.</p>}
   </FormGrid>;
 }
 
 function MonthlyReview({ data, businessId, run, ui, fresh, openPharmacy }) {
-  const { Field, FormGrid, Actions, useFormDraft, newRequestId } = ui;
+  const { Field, FormGrid, Actions, useFormDraft, newRequestId, AnimatedValue } = ui;
+  const Val = AnimatedValue || PlainValue;
   const [month, setMonth] = useState(() => { const [year, value] = today().slice(0, 7).split("-").map(Number); return new Date(Date.UTC(year, value - 2, 1)).toISOString().slice(0, 7); });
   const [checks, setChecks] = useState({ costs: false, expenses: false, stock: false });
   const [hash, setHash] = useState("");
@@ -347,9 +352,10 @@ function MonthlyReview({ data, businessId, run, ui, fresh, openPharmacy }) {
     return () => { active = false; };
   }, [data, month]);
   const totals = quality.totals;
+  const reviewStatus = !hash ? (hashError || "Memeriksa sumber data…") : !review ? "Belum direview pemilik." : review.source_hash === hash ? "Sudah direview. Sumber data masih sesuai." : "Data berubah setelah review. Periksa dan review ulang.";
   return <><Field label="Bulan yang diperiksa" type="month" value={month} set={(value) => { if (/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) setMonth(value); }} required />
-    <p role="status">{!hash ? (hashError || "Memeriksa sumber data…") : !review ? "Belum direview pemilik." : review.source_hash === hash ? "Sudah direview. Sumber data masih sesuai." : "Data berubah setelah review. Periksa dan review ulang."}</p>
-    <dl className="review-totals"><div><dt>Penjualan</dt><dd>{money.format(totals.omzet)}</dd></div><div><dt>HPP</dt><dd>{money.format(totals.modal_sold)}</dd></div><div><dt>Kerugian stok</dt><dd>{money.format(totals.stock_loss)}</dd></div><div><dt>Pengeluaran</dt><dd>{money.format(totals.expenses)}</dd></div><div><dt>Keuntungan tercatat</dt><dd>{money.format(totals.profit)}</dd></div></dl>
+    <p key={reviewStatus} className={`review-status-text text-swap${!hash && !hashError ? " status-checking" : ""}`} role="status">{reviewStatus}</p>
+    <dl className="review-totals"><div><dt>Penjualan</dt><dd><Val value={money.format(totals.omzet)} /></dd></div><div><dt>HPP</dt><dd><Val value={money.format(totals.modal_sold)} /></dd></div><div><dt>Kerugian stok</dt><dd><Val value={money.format(totals.stock_loss)} /></dd></div><div><dt>Pengeluaran</dt><dd><Val value={money.format(totals.expenses)} /></dd></div><div><dt>Keuntungan tercatat</dt><dd><Val value={money.format(totals.profit)} /></dd></div></dl>
     <p className="dashboard-scope-note">{quality.expenseCount ? `${quality.expenseCount} catatan pengeluaran ditemukan.` : "Belum ada pengeluaran tercatat. Angka nol belum berarti semua biaya sudah diperiksa."} {quality.costsToCheck.length} baris transaksi memiliki harga beli nol atau belum tercatat. {quality.stock.issues.length} perbedaan / riwayat stok perlu ditinjau.</p>
     {(quality.costsToCheck.length > 0 || quality.stock.issues.length > 0) && <details className="review-drilldown">
       <summary className="dashboard-chart-summary"><span>Lihat rincian yang perlu diperiksa ({numbers.format(quality.costsToCheck.length + quality.stock.issues.length)})</span></summary>
@@ -388,13 +394,13 @@ export function CollectionsPage({ data, businessId, run, ui, openQuick, business
     if (!quickActionKey || !quickRepair?.form?.pharmacy_id) return;
     setSelected(quickRepair.form.pharmacy_id);
     setRepair(quickRepair);
-    requestAnimationFrame(() => statementRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" }));
+    requestAnimationFrame(() => statementRef.current?.scrollIntoView?.({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" }));
   }, [quickActionKey]);
   function selectPharmacy(pharmacyId, shouldScroll = false) {
     setSelected(pharmacyId);
     if (repair && repair.form.pharmacy_id !== pharmacyId) setRepair(null);
     if (shouldScroll) {
-      requestAnimationFrame(() => statementRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" }));
+      requestAnimationFrame(() => statementRef.current?.scrollIntoView?.({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" }));
     }
   }
   return <section className="collections-page">
@@ -403,10 +409,10 @@ export function CollectionsPage({ data, businessId, run, ui, openQuick, business
       {statement?.pharmacy && <button type="button" onClick={() => openQuick("Payments", selected)}>Catat pembayaran</button>}
     </div>
     <div ref={statementRef}>
-      {statement?.pharmacy && <>
+      {statement?.pharmacy && <div key={selected} className="statement-stage">
         <FollowupForm key={repair ? `repair:${repair.form.request_id}` : selected} pharmacyId={selected} followup={followup} repair={repair?.form?.pharmacy_id === selected ? repair : null} businessId={businessId} run={run} ui={ui} onSaved={() => { setRepair(null); onQuickDone?.(); }} />
         <PharmacyStatement statement={statement} businessName={businessName} followup={followup} ui={ui} />
-      </>}
+      </div>}
     </div>
     <Table className="collections-table" headers={["Apotek", "Tagihan (Rp)", "Umur", "Kredit (Rp)", "Hubungi lagi", "Jatuh tempo disepakati", "Tindakan"]} rows={rows} render={(row) => [
       <span className="collection-pharmacy-cell">
@@ -446,7 +452,8 @@ function FollowupForm({ pharmacyId, followup, repair = null, businessId, run, ui
 }
 
 function PharmacyStatement({ statement, businessName, followup, ui }) {
-  const { Table, downloadFile } = ui;
+  const { Table, downloadFile, AnimatedValue } = ui;
+  const Val = AnimatedValue || PlainValue;
   const [copyState, setCopyState] = useState("");
   const copyTimer = useRef(null);
   useEffect(() => () => clearTimeout(copyTimer.current), []);
@@ -484,10 +491,10 @@ function PharmacyStatement({ statement, businessName, followup, ui }) {
       {statement.pharmacy.phone_number ? <><a className="inline-contact-link" href={`tel:${statement.pharmacy.phone_number.replace(/\s+/g, "")}`}><Phone className="no-print" aria-hidden="true" />{statement.pharmacy.phone_number}</a>{waDigits ? <span className="no-print"> · WhatsApp tersedia</span> : ""}<br /></> : null}
       Sampai {formatDisplayDate(statement.asOf)}
     </p>
-    <dl className="statement-balances"><div><dt>Tagihan belum dibayar</dt><dd className={statement.outstanding > 0 ? "has-debt" : undefined}>{money.format(statement.outstanding)}</dd></div><div><dt>Kredit pelanggan</dt><dd>{money.format(statement.credit)}</dd></div></dl>
+    <dl className="statement-balances"><div><dt>Tagihan belum dibayar</dt><dd className={statement.outstanding > 0 ? "has-debt" : undefined}><Val value={money.format(statement.outstanding)} /></dd></div><div><dt>Kredit pelanggan</dt><dd><Val value={money.format(statement.credit)} /></dd></div></dl>
     <div className="workspace-actions statement-actions">
       <a className="button-link wa-button-primary" href={waHref} target="_blank" rel="noopener noreferrer"><MessageCircle aria-hidden="true" /><span>Kirim WhatsApp</span></a>
-      <button type="button" className="secondary" onClick={handleCopy}>{copyState === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}<span>{copyState === "copied" ? "Tersalin" : copyState === "error" ? "Gagal menyalin" : "Salin tagihan"}</span></button>
+      <button type="button" className="secondary" onClick={handleCopy}><span key={`icon-${copyState || "idle"}`} className="icon-swap" aria-hidden="true">{copyState === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}</span><span key={`txt-${copyState || "idle"}`} className="text-swap">{copyState === "copied" ? "Tersalin" : copyState === "error" ? "Gagal menyalin" : "Salin tagihan"}</span></button>
       <button type="button" className="secondary" onClick={print}>Cetak / simpan PDF</button>
       <button type="button" className="secondary" onClick={download}>Unduh CSV</button>
     </div>

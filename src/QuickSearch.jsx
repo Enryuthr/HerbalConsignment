@@ -98,9 +98,13 @@ export default function QuickSearch({
     };
   }, [open]);
 
+  const emptyResults = { query: "", pharmacies: [], products: [], transactions: [], total: 0 };
+  const lastResultsRef = useRef(emptyResults);
+  const lastRecentRef = useRef([]);
+
   const currentDate = today();
   const results = useMemo(() => {
-    if (!open) return { query: "", pharmacies: [], products: [], transactions: [], total: 0 };
+    if (!open) return emptyResults;
     return globalSearch(data, deferredQuery, { isOwner, asOf: currentDate, limitPerGroup: 6 });
   }, [open, data, deferredQuery, isOwner, currentDate]);
 
@@ -128,6 +132,13 @@ export default function QuickSearch({
         health: healthMap.get(row.id) || null,
       }));
   }, [open, results.query, data, recentPharmacyIds, currentDate]);
+
+  if (open) {
+    lastResultsRef.current = results;
+    lastRecentRef.current = recentPharmacies;
+  }
+  const displayResults = open ? results : lastResultsRef.current;
+  const displayRecent = open ? recentPharmacies : lastRecentRef.current;
 
   const flatItems = useMemo(() => {
     if (!results.query) {
@@ -202,8 +213,8 @@ export default function QuickSearch({
   }
 
   const pharmacyOffset = 0;
-  const productOffset = results.pharmacies.length;
-  const txOffset = productOffset + results.products.length;
+  const productOffset = displayResults.pharmacies.length;
+  const txOffset = productOffset + displayResults.products.length;
 
   function renderPharmacyRow(row, flatIdx) {
     const selected = flatIdx === effectiveActiveIndex;
@@ -270,23 +281,24 @@ export default function QuickSearch({
       </div>
 
       <div ref={bodyRef} className="quick-search-body">
-        {!results.query ? <>
-          {recentPharmacies.length > 0 && <section className="quick-search-group" aria-label="Apotek cepat">
+        <div key={!displayResults.query ? "recent" : displayResults.total === 0 ? "empty" : "results"} className="quick-search-results-stage">
+        {!displayResults.query ? <>
+          {displayRecent.length > 0 && <section className="quick-search-group" aria-label="Apotek cepat">
             <h4><Building2 aria-hidden="true" /><span>{recentPharmacyIds.length ? "Apotek terakhir" : "Apotek terdaftar"}</span></h4>
-            <ul className="quick-search-list">{recentPharmacies.map((row, idx) => renderPharmacyRow(row, idx))}</ul>
+            <ul className="quick-search-list">{displayRecent.map((row, idx) => renderPharmacyRow(row, idx))}</ul>
           </section>}
           <p className="muted quick-search-hint">Ketik nama apotek, produk{isOwner ? ", pemasok" : ""}, atau kode transaksi (DB, S, PAY, R{isOwner ? ", E, SPAY" : ""}). Gunakan panah ↑↓ dan Enter.</p>
-        </> : results.total === 0 ? (
-          <p className="empty-state quick-search-empty">Tidak ada hasil untuk “{results.query}”.</p>
+        </> : displayResults.total === 0 ? (
+          <p className="empty-state quick-search-empty">Tidak ada hasil untuk “{displayResults.query}”.</p>
         ) : <>
-          {results.pharmacies.length > 0 && <section className="quick-search-group" aria-label="Hasil apotek">
+          {displayResults.pharmacies.length > 0 && <section className="quick-search-group" aria-label="Hasil apotek">
             <h4><Building2 aria-hidden="true" /><span>Apotek</span></h4>
-            <ul className="quick-search-list">{results.pharmacies.map((row, idx) => renderPharmacyRow(row, pharmacyOffset + idx))}</ul>
+            <ul className="quick-search-list">{displayResults.pharmacies.map((row, idx) => renderPharmacyRow(row, pharmacyOffset + idx))}</ul>
           </section>}
-          {results.products.length > 0 && <section className="quick-search-group" aria-label="Hasil produk">
+          {displayResults.products.length > 0 && <section className="quick-search-group" aria-label="Hasil produk">
             <h4><Box aria-hidden="true" /><span>Produk</span></h4>
             <ul className="quick-search-list">
-              {results.products.map((row, idx) => {
+              {displayResults.products.map((row, idx) => {
                 const flatIdx = productOffset + idx;
                 const selected = flatIdx === effectiveActiveIndex;
                 return <li key={row.id} data-active={selected ? "true" : undefined} className={`quick-search-item${selected ? " active" : ""}`}>
@@ -312,10 +324,10 @@ export default function QuickSearch({
               })}
             </ul>
           </section>}
-          {results.transactions.length > 0 && <section className="quick-search-group" aria-label="Hasil transaksi">
+          {displayResults.transactions.length > 0 && <section className="quick-search-group" aria-label="Hasil transaksi">
             <h4><ReceiptText aria-hidden="true" /><span>Transaksi &amp; Nota</span></h4>
             <ul className="quick-search-list">
-              {results.transactions.map((row, idx) => {
+              {displayResults.transactions.map((row, idx) => {
                 const flatIdx = txOffset + idx;
                 const selected = flatIdx === effectiveActiveIndex;
                 return <li key={row.id} data-active={selected ? "true" : undefined} className={`quick-search-item${selected ? " active" : ""}`}>
@@ -341,6 +353,7 @@ export default function QuickSearch({
             </ul>
           </section>}
         </>}
+        </div>
       </div>
     </dialog>,
     document.body,

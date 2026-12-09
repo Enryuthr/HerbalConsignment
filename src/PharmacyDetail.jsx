@@ -1,5 +1,5 @@
 import { displayName, formatDisplayDate } from "./locale.js";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Phone, MessageCircle, MapPin } from "lucide-react";
 import { balanceReportRows, stockReportRows, sales, productName, saleOmzet, today } from "./reports.js";
 import { pharmacyHealthScores, pharmacyVelocityAndRestock, formatDaysLeft, formatMonthlyRate } from "./analytics.js";
@@ -12,6 +12,38 @@ export default function PharmacyDetail({ data, pharmacyId, openQuick, Table, Met
   const [view, setView] = useState("Stock");
   const currentDate = typeof today === "function" ? today() : new Date().toISOString().slice(0, 10);
   const pharmacy = useMemo(() => data.pharmacies.find((row) => row.id === pharmacyId), [data.pharmacies, pharmacyId]);
+  const tabsRef = useRef(null);
+  const [tabPill, setTabPill] = useState(null);
+  useEffect(() => {
+    const container = tabsRef.current;
+    if (!pharmacy || !container || typeof container.querySelector !== "function") { setTabPill(null); return; }
+    let active = true;
+    const measure = () => {
+      if (!active) return;
+      const el = container.querySelector('[aria-pressed="true"]');
+      if (!el || !el.offsetWidth || !el.offsetHeight) { setTabPill(null); return; }
+      setTabPill((prev) => {
+        const next = { x: el.offsetLeft, y: el.offsetTop, width: el.offsetWidth, height: el.offsetHeight };
+        return prev && prev.x === next.x && prev.y === next.y && prev.width === next.width && prev.height === next.height ? prev : next;
+      });
+    };
+    measure();
+    const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame(measure) : 0;
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+    observer?.observe(container);
+    const activeEl = container.querySelector('[aria-pressed="true"]');
+    if (activeEl) observer?.observe(activeEl);
+    if (typeof document !== "undefined" && document.fonts?.ready?.then) {
+      document.fonts.ready.then(measure).catch?.(() => {});
+    }
+    if (typeof window !== "undefined") window.addEventListener("resize", measure);
+    return () => {
+      active = false;
+      if (raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf);
+      observer?.disconnect();
+      if (typeof window !== "undefined") window.removeEventListener("resize", measure);
+    };
+  }, [view, pharmacyId, Boolean(pharmacy)]);
   const detail = useMemo(() => {
     if (!pharmacy) return null;
     const balance = balanceReportRows(data, { pharmacyId }).find((row) => row.pharmacy_id === pharmacyId);
@@ -57,20 +89,25 @@ export default function PharmacyDetail({ data, pharmacyId, openQuick, Table, Met
       <div><dt>Alamat</dt><dd>{pharmacy.address ? <span className="contact-links"><span>{pharmacy.address}</span>{mapsHref && <a className="inline-contact-link" href={mapsHref} target="_blank" rel="noopener noreferrer"><MapPin aria-hidden="true" />Buka peta</a>}</span> : "Belum diisi"}</dd></div>
       <div><dt>Catatan</dt><dd>{pharmacy.notes || "Tidak ada"}</dd></div>
     </dl></details>
-    <div className="view-tabs" role="group" aria-label="Aktivitas apotek">{["Stock", "Deliveries", "Sales", "Payments", "Returns"].map((tab) => <button type="button" className="secondary" aria-pressed={view === tab} key={tab} onClick={() => setView(tab)}>{tabLabel(tab)}</button>)}</div>
-    {view === "Stock" && <Table className="inventory-table" headers={["Produk", "Sisa stok (unit)", "Rata-rata jual", "Perkiraan habis"]} rows={stockDisplayRows} render={(row) => [
-      row.product,
-      `${numbers.format(row.remaining)} unit`,
-      typeof formatMonthlyRate === "function" ? formatMonthlyRate(row.monthlyRate) : "—",
-      <span className={`velocity-badge urgency-${row.urgency || "idle"}`}>{typeof formatDaysLeft === "function" ? formatDaysLeft(row.daysLeft, row.remaining) : "—"}</span>,
-    ]} />}
-    {view === "Deliveries" && <Table headers={["Tanggal", "Kode", "Produk dikirim", "Catatan"]} rows={deliveryBatches} render={(row) => {
-      const items = deliveryItemsByBatch.get(row.id) || [];
-      const summary = items.map((item) => `${productName(data, item.product_id)} · ${numbers.format(item.quantity_sent)} unit`).join(", ");
-      return [formatDisplayDate(row.date), row.code, summary || "—", row.notes];
-    }} />}
-    {view === "Sales" && <Table headers={["Tanggal", "Produk", "Terjual (unit)", "Pendapatan penjualan (Rp)"]} rows={saleRows} render={(row) => [formatDisplayDate(row.date), productName(data, row.product_id), `${numbers.format(row.quantity_sold)} unit`, money.format(saleOmzet(data, row))]} />}
-    {view === "Payments" && <Table headers={["Tanggal", "Kode", "Pembayaran diterima (Rp)", "Catatan"]} rows={payments} render={(row) => [formatDisplayDate(row.date), row.code, money.format(row.amount_paid), row.notes]} />}
-    {view === "Returns" && <Table headers={["Tanggal", "Produk", "Jumlah (unit)", "Alasan"]} rows={returns} render={(row) => [formatDisplayDate(row.date), productName(data, row.product_id), `${numbers.format(row.quantity_returned)} unit`, displayName(row.reason)]} />}
+    <div ref={tabsRef} className="view-tabs" data-indicator={tabPill ? "ready" : undefined} role="group" aria-label="Aktivitas apotek">
+      {tabPill && <span className="sliding-pill pill-primary" aria-hidden="true" style={{ transform: `translate3d(${tabPill.x}px, ${tabPill.y}px, 0)`, width: `${tabPill.width}px`, height: `${tabPill.height}px` }} />}
+      {["Stock", "Deliveries", "Sales", "Payments", "Returns"].map((tab) => <button type="button" className="secondary" aria-pressed={view === tab} key={tab} onClick={() => setView(tab)}>{tabLabel(tab)}</button>)}
+    </div>
+    <div key={view} className="subtab-stage">
+      {view === "Stock" && <Table className="inventory-table" headers={["Produk", "Sisa stok (unit)", "Rata-rata jual", "Perkiraan habis"]} rows={stockDisplayRows} render={(row) => [
+        row.product,
+        `${numbers.format(row.remaining)} unit`,
+        typeof formatMonthlyRate === "function" ? formatMonthlyRate(row.monthlyRate) : "—",
+        <span className={`velocity-badge urgency-${row.urgency || "idle"}`}>{typeof formatDaysLeft === "function" ? formatDaysLeft(row.daysLeft, row.remaining) : "—"}</span>,
+      ]} />}
+      {view === "Deliveries" && <Table headers={["Tanggal", "Kode", "Produk dikirim", "Catatan"]} rows={deliveryBatches} render={(row) => {
+        const items = deliveryItemsByBatch.get(row.id) || [];
+        const summary = items.map((item) => `${productName(data, item.product_id)} · ${numbers.format(item.quantity_sent)} unit`).join(", ");
+        return [formatDisplayDate(row.date), row.code, summary || "—", row.notes];
+      }} />}
+      {view === "Sales" && <Table headers={["Tanggal", "Produk", "Terjual (unit)", "Pendapatan penjualan (Rp)"]} rows={saleRows} render={(row) => [formatDisplayDate(row.date), productName(data, row.product_id), `${numbers.format(row.quantity_sold)} unit`, money.format(saleOmzet(data, row))]} />}
+      {view === "Payments" && <Table headers={["Tanggal", "Kode", "Pembayaran diterima (Rp)", "Catatan"]} rows={payments} render={(row) => [formatDisplayDate(row.date), row.code, money.format(row.amount_paid), row.notes]} />}
+      {view === "Returns" && <Table headers={["Tanggal", "Produk", "Jumlah (unit)", "Alasan"]} rows={returns} render={(row) => [formatDisplayDate(row.date), productName(data, row.product_id), `${numbers.format(row.quantity_returned)} unit`, displayName(row.reason)]} />}
+    </div>
   </div>;
 }
