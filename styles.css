@@ -1,4 +1,4 @@
-/* FIFA Herbal — Botanical Ledger Design System (v2026-12-08.3 · WCAG 2.1 AA Verified) */
+/* FIFA Herbal — Botanical Ledger Design System (v2026-12-09.1 · WCAG 2.1 AA Verified) */
 :root {
   color-scheme: light;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -918,6 +918,405 @@ tbody tr:focus-within td { background: color-mix(in srgb, var(--surface-soft) 62
 .statement-balances dd { margin: 4px 0 0; font-size: 20px; font-weight: 700; white-space: nowrap; }
 .statement-balances dd.has-debt { color: var(--amber); }
 
+/* Intelligence Pack (#2 Smart Restock & Velocity, #3 MoM Deltas & Insights, #4 Quick Search & Health) */
+.quick-search-trigger {
+  min-height: 42px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  border-color: var(--line-strong);
+  font-size: 13px;
+  color: var(--muted);
+}
+.quick-search-trigger:hover:not(:disabled) { color: var(--ink); }
+.quick-search-kbd {
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.quick-search-dialog {
+  width: min(640px, calc(100vw - 24px));
+  max-width: 640px;
+  padding: 0;
+  overflow: hidden;
+}
+.quick-search-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 10px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  transition: box-shadow 120ms ease;
+}
+.quick-search-head:focus-within { box-shadow: inset 0 -2px 0 var(--primary); }
+.quick-search-icon { width: 18px; height: 18px; color: var(--muted); flex: 0 0 auto; }
+.quick-search-input {
+  flex: 1 1 auto;
+  min-height: 40px;
+  border: 0;
+  padding: 6px 4px;
+  background: transparent;
+  font-size: 15px;
+  box-shadow: none;
+}
+.quick-search-input::-webkit-search-cancel-button,
+.quick-search-input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+.quick-search-input:focus-visible { outline: none; }
+.quick-search-clear { width: 36px; min-height: 36px; border-color: transparent; color: var(--muted); }
+.quick-search-body {
+  padding: 12px 16px 16px;
+  max-height: min(64dvh, 500px);
+  overflow-y: auto;
+  display: grid;
+  gap: 14px;
+  align-content: start;
+}
+.quick-search-group h4 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.quick-search-group h4 svg { width: 14px; height: 14px; }
+.quick-search-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.quick-search-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px;
+  border-radius: var(--control-radius);
+  border: 1px solid transparent;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.quick-search-item.active, .quick-search-item:hover {
+  background: var(--surface-soft);
+  border-color: var(--line);
+}
+.quick-search-main {
+  flex: 1 1 0;
+  min-width: 0;
+  display: grid;
+  justify-items: start;
+  text-align: left;
+  gap: 3px;
+  padding: 8px 10px;
+  min-height: 44px;
+  background: transparent;
+  color: var(--ink);
+  border-color: transparent;
+}
+.quick-search-main:hover:not(:disabled) { background: transparent; border-color: transparent; }
+.quick-search-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13.5px;
+}
+.quick-search-title strong { font-weight: 600; color: var(--ink); }
+.quick-search-code {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.quick-search-kind {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 600;
+}
+.quick-search-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.quick-search-meta .text-amber { color: var(--amber); font-weight: 600; }
+.quick-search-side-btn {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 12px;
+  margin-inline-end: 4px;
+}
+.quick-search-side-btn svg { width: 14px; height: 14px; }
+.quick-search-go {
+  display: inline-flex;
+  align-items: center;
+  padding-inline-end: 8px;
+  color: var(--muted);
+}
+.quick-search-go svg { width: 16px; height: 16px; }
+.quick-search-hint { margin: 0; font-size: 12.5px; }
+.quick-search-empty { text-align: center; padding: 20px 8px; }
+
+/* Health Scorecard Pills & Detail Strip */
+.health-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  width: fit-content;
+}
+.health-pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: 0 0 auto; }
+.health-pill.tier-healthy { background: var(--primary-soft); color: var(--primary); }
+.health-pill.tier-watch { background: var(--amber-soft); color: var(--amber); }
+.health-pill.tier-slow { background: var(--brand-soft); color: var(--brand); }
+.health-pill.tier-new { background: var(--surface-soft); color: var(--muted); }
+.health-cell { display: grid; gap: 3px; justify-items: start; }
+.health-cell-reason { color: var(--muted); font-size: 11.5px; line-height: 1.3; white-space: normal; }
+
+.pharmacy-detail-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+}
+.pharmacy-detail-head .pharmacy-name { margin: 0; }
+.pharmacy-health-strip {
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  border-radius: var(--control-radius);
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+  display: grid;
+  gap: 10px;
+}
+.pharmacy-health-strip.tier-watch { border-color: color-mix(in srgb, var(--amber) 35%, var(--line)); }
+.pharmacy-health-strip.tier-slow { border-color: color-mix(in srgb, var(--brand) 38%, var(--line)); }
+.pharmacy-health-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+.pharmacy-health-stats dt { font-size: 11.5px; color: var(--muted); font-weight: 500; }
+.pharmacy-health-stats dd { margin: 2px 0 0; font-size: 14px; font-weight: 700; color: var(--ink); }
+.pharmacy-health-reasons { display: flex; flex-wrap: wrap; gap: 6px; }
+.health-reason-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+/* Dashboard Delta Pills & Insights Panel */
+.metric-delta {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.metric-delta.tone-positive { background: var(--primary-soft); color: var(--primary); }
+.metric-delta.tone-amber { background: var(--amber-soft); color: var(--amber); }
+.metric-delta.tone-negative { background: var(--brand-soft); color: var(--brand); }
+.metric-delta.tone-neutral { background: var(--surface-soft); color: var(--muted); }
+
+.dashboard-insights {
+  padding: 16px 20px;
+  display: grid;
+  gap: 12px;
+}
+.dashboard-insights-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+}
+.dashboard-insights-head h3 { margin: 0 0 2px; }
+.dashboard-insights-head p { margin: 0; font-size: 12.5px; }
+.dashboard-insights-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.dashboard-insights-actions :is(button, .button-link) { min-height: 38px; padding: 7px 12px; font-size: 12.5px; }
+.insights-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.insight-item {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 9px 12px;
+  border-radius: var(--control-radius);
+  background: var(--surface-soft);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.insight-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex: 0 0 auto;
+  transform: translateY(-1px);
+}
+.insight-item.tone-positive .insight-dot { background: var(--primary); }
+.insight-item.tone-amber .insight-dot { background: var(--amber); }
+.insight-text { flex: 1 1 200px; min-width: 0; color: var(--ink); }
+.insight-jump { padding: 2px 4px; min-height: 28px; font-size: 12.5px; white-space: nowrap; }
+
+/* Smart Restock & Velocity Badges */
+.delivery-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+.restock-preset-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.restock-suggest-btn { border-color: color-mix(in srgb, var(--primary) 42%, var(--line)); color: var(--primary); }
+.restock-suggest-btn:hover:not(:disabled) { background: var(--primary-soft); border-color: var(--primary); }
+.target-days-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: var(--control-radius);
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+}
+.target-days-pills button {
+  min-height: 36px;
+  padding: 5px 9px;
+  font-size: 12px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.target-days-pills button.active, .target-days-pills button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--primary);
+  border-color: var(--line);
+  box-shadow: var(--shadow-card);
+}
+.restock-status-note { flex-basis: 100%; font-size: 12px; }
+.restock-applied-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--control-radius);
+  background: var(--primary-soft);
+  border: 1px solid color-mix(in srgb, var(--primary) 28%, var(--line));
+  font-size: 12.5px;
+}
+.restock-applied-note strong { display: block; color: var(--primary); margin-bottom: 2px; }
+.restock-applied-note small { display: block; color: var(--ink); line-height: 1.4; }
+.restock-applied-note button { min-height: 34px; padding: 4px 10px; font-size: 12px; flex: 0 0 auto; }
+
+.velocity-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.velocity-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--surface-soft);
+  color: var(--muted);
+}
+.velocity-badge.urgency-out { background: var(--brand-soft); color: var(--brand); }
+.velocity-badge.urgency-soon { background: var(--amber-soft); color: var(--amber); }
+.velocity-badge.urgency-restock { background: var(--amber-soft); color: var(--amber); }
+.velocity-badge.urgency-ok { background: var(--primary-soft); color: var(--primary); }
+.velocity-rate { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+
+.supplier-reorder-panel { padding: 14px 20px; }
+.supplier-reorder-panel > summary { flex-wrap: wrap; row-gap: 4px; }
+.supplier-reorder-panel > summary h3 { margin: 0 0 2px; font-size: 15px; }
+.supplier-reorder-panel .aged-stock-total { color: var(--amber); font-weight: 700; }
+.supplier-reorder-body { display: grid; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); margin-top: 10px; }
+.reorder-target-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; font-size: 13px; }
+.supplier-reorder-groups { display: grid; gap: 12px; }
+.supplier-reorder-group {
+  padding: 12px 14px;
+  border-radius: var(--control-radius);
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+  display: grid;
+  gap: 8px;
+}
+.supplier-reorder-group-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: 13.5px;
+}
+.supplier-reorder-group-head b { color: var(--primary); }
+.supplier-reorder-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.supplier-reorder-list li {
+  padding: 9px 11px;
+  border-radius: var(--control-radius);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  display: grid;
+  gap: 6px;
+}
+.supplier-reorder-item-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 13px;
+}
+.supplier-reorder-item-head span { color: var(--muted); font-weight: 600; font-size: 12.5px; }
+.supplier-reorder-pharmacies { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.reorder-pharmacy-chip { padding: 2px 4px; min-height: 28px; font-size: 12px; }
+
 /* Responsive Breakpoints */
 @media (max-width: 1100px) {
   .app { grid-template-columns: 232px minmax(0, 1fr); }
@@ -985,8 +1384,27 @@ tbody tr:focus-within td { background: color-mix(in srgb, var(--surface-soft) 62
   .topbar { flex-wrap: nowrap; padding-block: 12px; margin-bottom: 14px; }
   .topbar h1 { font-size: 23px; min-width: 0; overflow-wrap: break-word; }
   .topbar .sync-status { display: none; }
+  .topbar-actions { flex-wrap: nowrap; flex-shrink: 0; gap: 6px; }
   .theme-toggle span { display: none; }
   .theme-toggle { width: 44px; padding: 8px; }
+  .quick-search-trigger { width: 44px; padding: 8px; justify-content: center; }
+  .quick-search-trigger-label, .quick-search-kbd { display: none; }
+  .dashboard-insights-head { flex-direction: column; align-items: stretch; }
+  .dashboard-insights-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dashboard-insights-actions :is(button, .button-link),
+  .target-days-pills button,
+  .restock-applied-note button,
+  .insight-jump,
+  .reorder-pharmacy-chip { min-height: 44px; }
+  .pharmacy-health-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pharmacy-health-stats > div:last-child { grid-column: 1 / -1; }
+  .delivery-presets { flex-direction: column; align-items: stretch; }
+  .restock-preset-group { flex-wrap: wrap; }
+  .restock-suggest-btn { flex: 1 1 auto; }
+  .quick-search-dialog { padding: 0 !important; }
+  .quick-search-body { max-height: calc(100dvh - 76px); padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
+  .quick-search-item.has-side-action { flex-wrap: wrap; }
+  .quick-search-side-btn { width: 100%; margin-inline-end: 0; min-height: 44px; }
   .dashboard-hero { padding: 11px 12px; }
   .dashboard-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
   .dashboard-filters .month-filter, .dashboard-filters .compact-lookup { width: 100%; }
@@ -1047,10 +1465,14 @@ tbody tr:focus-within td { background: color-mix(in srgb, var(--surface-soft) 62
   .inventory-table tr { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; border-radius: 0; border-bottom: 0; padding: 13px 14px; box-shadow: none; }
   .inventory-table tr:first-child { border-start-start-radius: var(--radius); border-start-end-radius: var(--radius); }
   .inventory-table tr:last-child { border-bottom: 1px solid var(--line); border-end-start-radius: var(--radius); border-end-end-radius: var(--radius); }
-  .inventory-table td[data-label="Produk"] { grid-column: 1; font-weight: 600; font-size: 14px; }
+  .inventory-table td[data-label="Produk"] { grid-column: 1; grid-row: 1; font-weight: 600; font-size: 14px; }
   .inventory-table td[data-label="Apotek"] { grid-column: 1; grid-row: 2; color: var(--muted); font-size: 12px; }
+  .inventory-table td[data-label="Rata-rata jual"] { grid-column: 1; grid-row: 2; color: var(--muted); font-size: 12px; }
   .inventory-table td[data-label="Status"] { grid-column: 1; grid-row: 3; margin-top: 2px; }
-  .inventory-table td[data-label="Sisa stok (unit)"] { grid-column: 2; grid-row: 1 / 4; align-self: center; text-align: right; font-weight: 700; font-size: 15px; white-space: nowrap; }
+  .inventory-table td[data-label="Sisa stok (unit)"] { grid-column: 2; grid-row: 1 / 3; align-self: center; text-align: right; font-weight: 700; font-size: 15px; white-space: nowrap; }
+  .inventory-table td[data-label="Perkiraan habis"] { grid-column: 2; grid-row: 3; align-self: center; justify-self: end; text-align: right; margin-top: 2px; }
+  .inventory-table td[data-label="Perkiraan habis"] .velocity-cell { align-items: flex-end; }
+  .inventory-table .velocity-badge { white-space: normal; text-align: right; }
   .inventory-table td::before { display: none; }
   .inventory-table .text-link { padding: 0; min-height: 44px; }
 
@@ -1136,9 +1558,12 @@ tbody tr:focus-within td { background: color-mix(in srgb, var(--surface-soft) 62
 
 /* Narrow phones (320px): prevent mid-digit Rp breaks cleanly */
 @media (max-width: 359px) {
-  .dashboard-summary, .active-pharmacy-summary, .statement-balances, .dashboard-filters, .crud-toolbar > .filters:has(.month-filter + .lookup), .report-toolbar .filters, .finance-toolbar .filters, .aged-stock-filters {
+  .dashboard-summary, .active-pharmacy-summary, .statement-balances, .dashboard-filters, .crud-toolbar > .filters:has(.month-filter + .lookup), .report-toolbar .filters, .finance-toolbar .filters, .aged-stock-filters, .dashboard-insights-actions {
     grid-template-columns: minmax(0, 1fr);
   }
+  .inventory-table td[data-label="Perkiraan habis"] { grid-column: 1 / -1; grid-row: 4; justify-self: start; text-align: left; }
+  .inventory-table td[data-label="Perkiraan habis"] .velocity-cell { align-items: flex-start; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .inventory-table .velocity-badge { text-align: left; }
   .dashboard-summary .metric.hero-metric-lead, .dashboard-summary .metric.metric-span-mobile { grid-column: auto; }
   .active-pharmacy-summary dd { font-size: 20px; }
   .dashboard-summary .metric-breakdown > summary > strong { font-size: 20px; }
@@ -1177,6 +1602,7 @@ tbody tr:focus-within td { background: color-mix(in srgb, var(--surface-soft) 62
   body.printing-statement .collections-toolbar,
   body.printing-statement .collections-table,
   body.printing-statement .control-disclosure,
+  body.printing-statement .quick-search-dialog,
   body.printing-statement .tab-page[hidden] { display: none !important; }
   body.printing-statement .app { display: block !important; }
   body.printing-statement .content { padding: 0 !important; max-width: none !important; }

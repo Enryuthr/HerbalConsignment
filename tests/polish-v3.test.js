@@ -190,12 +190,12 @@ assert.match(mainSource, /React\.lazy\(\(\) => import\("\.\/DashboardCharts\.jsx
 assert.match(viteSource, /sw-assets\.json/, "vite.config.js must emit sw-assets.json for offline lazy-chunk precaching");
 assert.match(swSource, /sw-assets\.json/, "public/sw.js must precache lazy chunks from sw-assets.json");
 assert.match(swSource, /manifest\.webmanifest/, "public/sw.js must cache manifest.webmanifest for offline PWA shell");
-assert.equal(mainSource.match(/const APP_VERSION = "([^"]+)";/)?.[1], "2026-12-08.3");
-assert.equal(swSource.match(/const SHELL_CACHE = "herbal-shell-([^"]+)";/)?.[1], "2026-12-08.3");
+assert.equal(mainSource.match(/const APP_VERSION = "([^"]+)";/)?.[1], "2026-12-09.1");
+assert.equal(swSource.match(/const SHELL_CACHE = "herbal-shell-([^"]+)";/)?.[1], "2026-12-09.1");
 
 // --- Code Review Regression Guards ---
 assert.match(mainSource, /label="Status stok"[^>]*clearable=\{false\}/, "Inventory Status stok sentinel selector must not expose clear button");
-assert.match(mainSource, /label="Urutkan jumlah"[^>]*clearable=\{false\}/, "Inventory sort sentinel selector must not expose clear button");
+assert.match(mainSource, /label="Urutkan"[^>]*clearable=\{false\}/, "Inventory sort sentinel selector must not expose clear button");
 assert.match(mainSource, /label="Jenis"[^\n]*clearable=\{false\}/, "InventoryMovements Jenis sentinel selector must not expose clear button");
 assert.match(mainSource, /class ChunkErrorBoundary extends React\.Component/, "Lazy chunks must be wrapped in ChunkErrorBoundary so fetch failures do not crash the whole app");
 assert.match(mainSource, /const hasOtherOpenDialog = Boolean\(document\.querySelector\?\.\("dialog\[open\]"\)\)/, "Closing one dialog must not strip body.dialog-open while another dialog remains open");

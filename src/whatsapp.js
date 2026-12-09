@@ -1,4 +1,4 @@
-import { formatDisplayDate } from "./locale.js";
+import { formatDisplayDate, dashboardMonthLabel } from "./locale.js";
 
 const money = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
 const numbers = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 });
@@ -92,5 +92,48 @@ export function formatReceiptMessage(receipt, businessName = "FIFA Herbal") {
   }
   if (receipt.notes) lines.push(`Catatan: ${receipt.notes}`);
   lines.push("", "Terima kasih.");
+  return lines.join("\n");
+}
+
+export function formatOwnerSummaryMessage(overview, comparison, businessName = "FIFA Herbal", pharmacyLabel = "") {
+  if (!overview?.summary) return "";
+  const brand = sanitizeBoldSpan(businessName) || "FIFA Herbal";
+  const t = overview.summary;
+  const periodTitle = comparison?.isOngoing
+    ? `${dashboardMonthLabel(overview.month)} (s.d. ${formatDisplayDate(comparison.currEnd)})`
+    : dashboardMonthLabel(overview.month);
+  const deltaPart = (delta) => delta?.text ? ` (${delta.text})` : "";
+  const marginText = t.margin == null ? "" : ` · margin ${Math.round(t.margin * 100)}%`;
+  const collectText = comparison?.collectionRate != null ? ` · tertagih ${Math.round(comparison.collectionRate * 100)}%` : "";
+
+  const lines = [
+    `*Ringkasan Usaha — ${brand}*`,
+    `Periode: ${periodTitle}${pharmacyLabel ? ` · ${sanitizeBoldSpan(pharmacyLabel)}` : ""}`,
+    "",
+    `• Penjualan: *${money.format(t.omzet)}* (${numbers.format(t.sold)} unit)${deltaPart(comparison?.deltas?.omzet)}`,
+    `• ${overview.pharmacyId ? "Laba apotek" : "Keuntungan"}: *${money.format(t.profit)}*${marginText}${deltaPart(comparison?.deltas?.profit)}`,
+    `• Setoran apotek: *${money.format(t.paid)}*${collectText}${deltaPart(comparison?.deltas?.paid)}`,
+    `• Sisa tagihan: *${money.format(t.outstanding)}* (${numbers.format(overview.outstandingPharmacies?.length || 0)} apotek)${deltaPart(comparison?.deltas?.outstanding)}`,
+    `• Sisa stok: ${numbers.format(t.remaining)} unit (modal ${money.format(t.modal_remaining)})`,
+  ];
+
+  const topProducts = (overview.rankings?.products || []).slice(0, 3);
+  if (topProducts.length) {
+    lines.push("", "Produk terlaris:");
+    for (const row of topProducts) lines.push(`- ${row.label}: ${numbers.format(row.value)} unit`);
+  }
+
+  const topPharmacies = !overview.pharmacyId ? (overview.rankings?.pharmacies || []).slice(0, 3) : [];
+  if (topPharmacies.length) {
+    lines.push("", "Apotek teratas:");
+    for (const row of topPharmacies) lines.push(`- ${row.label}: ${money.format(row.value)}`);
+  }
+
+  const notes = (comparison?.highlights || []).filter((item) => item.id !== "top-mover").slice(0, 3);
+  if (notes.length) {
+    lines.push("", "Sorotan:");
+    for (const item of notes) lines.push(`• ${item.text}`);
+  }
+
   return lines.join("\n");
 }
