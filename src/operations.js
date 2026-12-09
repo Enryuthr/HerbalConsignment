@@ -54,9 +54,14 @@ export async function reviewSourceHash(rawData, month) {
   const end = monthEnd(month);
   const headerIds = (rows) => new Set(rows.filter((row) => row.date <= end).map((row) => row.id));
   const deliveryIds = headerIds(data.deliveryBatches), saleIds = headerIds(data.salesReports);
+  const usedProducts = new Set();
+  for (const row of data.deliveryItems || []) if (deliveryIds.has(row.batch_id) && row.product_id) usedProducts.add(row.product_id);
+  for (const row of data.salesItems || []) if (saleIds.has(row.report_id) && row.product_id) usedProducts.add(row.product_id);
+  for (const row of data.inventoryReturns || []) if (row.date <= end && row.product_id) usedProducts.add(row.product_id);
+  for (const row of data.stockCounts || []) if (row.date <= end && row.product_id) usedProducts.add(row.product_id);
   const source = {};
   for (const key of ["products", "deliveryBatches", "deliveryItems", "salesReports", "salesItems", "inventoryReturns", "payments", "supplierPayments", "expenses", "stockCounts"]) {
-    source[key] = (data[key] || []).filter((row) => key === "products" || (key === "deliveryItems" ? deliveryIds.has(row.batch_id) : key === "salesItems" ? saleIds.has(row.report_id) : row.date <= end))
+    source[key] = (data[key] || []).filter((row) => key === "products" ? usedProducts.has(row.id) : (key === "deliveryItems" ? deliveryIds.has(row.batch_id) : key === "salesItems" ? saleIds.has(row.report_id) : row.date <= end))
       .map((row) => Object.fromEntries(Object.entries(row).filter(([field]) => key === "products" ? ["id", "purchase_price", "selling_price"].includes(field) : !["created_at", "updated_at", "notes"].includes(field)).sort(([a], [b]) => a.localeCompare(b))))
       .sort((a, b) => String(a.id).localeCompare(String(b.id)));
   }
@@ -74,7 +79,8 @@ export function pharmacyStatement(rawData, pharmacyId, asOf = today()) {
     grouped.set(row.report_id, prior);
   }
   const entries = [...grouped.values(), ...data.payments.filter((row) => row.pharmacy_id === pharmacyId && row.date <= asOf)
-    .map((row) => ({ id: row.id, date: row.date, ref: row.code, type: "Pembayaran", debit: 0, credit: row.amount_paid }))].sort(byDate);
+    .map((row) => ({ id: row.id, date: row.date, ref: row.code, type: "Pembayaran", debit: 0, credit: row.amount_paid }))]
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)) || Number(b.debit > 0) - Number(a.debit > 0) || String(a.id).localeCompare(String(b.id)));
   let balance = 0;
   const rows = entries.map((row) => ({ ...row, balance: balance += row.debit - row.credit }));
   return { pharmacy: data.pharmacies.find((row) => row.id === pharmacyId), rows, balance, outstanding: Math.max(0, balance), credit: Math.max(0, -balance), asOf };

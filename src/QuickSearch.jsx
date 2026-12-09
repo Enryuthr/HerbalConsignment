@@ -152,9 +152,19 @@ export default function QuickSearch({
     activeNode?.scrollIntoView?.({ block: "nearest" });
   }, [open, effectiveActiveIndex, deferredQuery]);
 
+  function closeDialogBeforeAction() {
+    const dialog = dialogRef.current;
+    if (dialog?.open) dialog.close();
+    if (!document.querySelector?.("dialog[open]")) {
+      document.body.classList.remove("dialog-open");
+      if (triggerRef.current?.isConnected) triggerRef.current.focus({ preventScroll: true });
+    }
+    onClose?.();
+  }
+
   function activateEntry(entry) {
     if (!entry) return;
-    onClose?.();
+    closeDialogBeforeAction();
     if (entry.type === "pharmacy") {
       onSelectPharmacy?.(entry.item.id);
     } else if (entry.type === "product") {
@@ -171,9 +181,23 @@ export default function QuickSearch({
     } else if (event.key === "ArrowUp" && flatItems.length) {
       event.preventDefault();
       setActiveIndex((index) => (Math.min(index, flatItems.length - 1) - 1 + flatItems.length) % flatItems.length);
-    } else if (event.key === "Enter" && event.target === inputRef.current && flatItems[effectiveActiveIndex]) {
-      event.preventDefault();
-      activateEntry(flatItems[effectiveActiveIndex]);
+    } else if (event.key === "Enter" && event.target === inputRef.current) {
+      let target = flatItems[effectiveActiveIndex];
+      if (query.trim() !== deferredQuery.trim()) {
+        const live = globalSearch(data, query, { isOwner, asOf: currentDate, limitPerGroup: 6 });
+        const liveItems = !live.query
+          ? recentPharmacies.map((row) => ({ type: "pharmacy", item: row }))
+          : [
+              ...live.pharmacies.map((item) => ({ type: "pharmacy", item })),
+              ...live.products.map((item) => ({ type: "product", item })),
+              ...live.transactions.map((item) => ({ type: "transaction", item })),
+            ];
+        target = liveItems[0];
+      }
+      if (target) {
+        event.preventDefault();
+        activateEntry(target);
+      }
     }
   }
 
@@ -209,7 +233,7 @@ export default function QuickSearch({
         title={`Pilih ${row.name} di Mulai`}
         aria-label={`Pilih ${row.name} di Mulai`}
         onClick={() => {
-          onClose?.();
+          closeDialogBeforeAction();
           onSelectPharmacyStart(row.id);
         }}
       >

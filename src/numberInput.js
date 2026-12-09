@@ -34,8 +34,9 @@ export function editFormattedNumber(nextRaw, selectionEnd, prevDigits = "", inpu
   let digitsBefore = stripNonDigits(raw.slice(0, pos)).length;
   let rawDigits = stripNonDigits(raw);
 
-  // If the user deleted a thousand separator ".", remove the adjacent digit in the deletion direction.
-  if (rawDigits === prev && raw.length < prevFormatted.length) {
+  // If the user deleted a single thousand separator ".", remove the adjacent digit in the deletion direction.
+  const isDelete = !inputType || inputType.startsWith("delete");
+  if (isDelete && rawDigits === prev && raw.length === prevFormatted.length - 1) {
     if (inputType === "deleteContentForward" && digitsBefore < rawDigits.length) {
       rawDigits = rawDigits.slice(0, digitsBefore) + rawDigits.slice(digitsBefore + 1);
     } else if (digitsBefore > 0) {

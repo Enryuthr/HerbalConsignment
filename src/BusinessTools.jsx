@@ -404,7 +404,7 @@ export function CollectionsPage({ data, businessId, run, ui, openQuick, business
     </div>
     <div ref={statementRef}>
       {statement?.pharmacy && <>
-        <FollowupForm key={repair ? `repair:${repair.form.request_id}` : selected + (followup?.updated_at || "")} pharmacyId={selected} followup={followup} repair={repair?.form?.pharmacy_id === selected ? repair : null} businessId={businessId} run={run} ui={ui} onSaved={() => { setRepair(null); onQuickDone?.(); }} />
+        <FollowupForm key={repair ? `repair:${repair.form.request_id}` : selected} pharmacyId={selected} followup={followup} repair={repair?.form?.pharmacy_id === selected ? repair : null} businessId={businessId} run={run} ui={ui} onSaved={() => { setRepair(null); onQuickDone?.(); }} />
         <PharmacyStatement statement={statement} businessName={businessName} followup={followup} ui={ui} />
       </>}
     </div>
@@ -427,9 +427,21 @@ function FollowupForm({ pharmacyId, followup, repair = null, businessId, run, ui
   const { Field, FormGrid, Actions, useFormDraft, newRequestId } = ui;
   const draftId = repair ? `repair:${repair.form.request_id}` : pharmacyId;
   const [form, setForm, reset] = useFormDraft("followup", () => repair?.form || ({ request_id: newRequestId(), pharmacy_id: pharmacyId, next_followup: followup?.next_followup || "", due_date: followup?.due_date || "", notes: followup?.notes || "" }), draftId);
-  return <details className="panel control-disclosure" open={Boolean(repair)}><summary><strong>{repair ? "Perbaiki jadwal penagihan" : "Jadwal penagihan dan catatan"}</strong></summary><FormGrid onSubmit={async () => { const result = await run(() => saveBusinessCheck("followup", form, businessId, Boolean(repair)), "Jadwal tindak lanjut tersimpan."); if (result.ok) { reset(); onSaved?.(); } return result; }}>
-    <Field label="Hubungi lagi tanggal" type="date" value={form.next_followup} set={(next_followup) => setForm({ ...form, next_followup })} /><Field label="Jatuh tempo yang disepakati dengan apotek" type="date" value={form.due_date} set={(due_date) => setForm({ ...form, due_date })} hint="Isi hanya jika tanggalnya memang sudah disepakati." />
-    <Field label="Catatan tindak lanjut" value={form.notes} set={(notes) => setForm({ ...form, notes })} wide textarea /><Actions actionLabel={repair ? "Kirim ulang jadwal" : "Simpan jadwal"} />
+  const dirtyRef = useRef(false);
+  const syncedVersionRef = useRef(followup?.updated_at || "");
+  function editField(patch) {
+    dirtyRef.current = true;
+    setForm({ ...form, ...patch });
+  }
+  useEffect(() => {
+    const version = followup?.updated_at || "";
+    if (repair || dirtyRef.current || version === syncedVersionRef.current) return;
+    syncedVersionRef.current = version;
+    reset();
+  }, [followup?.updated_at, repair]);
+  return <details className="panel control-disclosure" open={Boolean(repair)}><summary><strong>{repair ? "Perbaiki jadwal penagihan" : "Jadwal penagihan dan catatan"}</strong></summary><FormGrid onSubmit={async () => { const result = await run(() => saveBusinessCheck("followup", form, businessId, Boolean(repair)), "Jadwal tindak lanjut tersimpan."); if (result.ok) { dirtyRef.current = false; reset(); onSaved?.(); } return result; }}>
+    <Field label="Hubungi lagi tanggal" type="date" value={form.next_followup} set={(next_followup) => editField({ next_followup })} /><Field label="Jatuh tempo yang disepakati dengan apotek" type="date" value={form.due_date} set={(due_date) => editField({ due_date })} hint="Isi hanya jika tanggalnya memang sudah disepakati." />
+    <Field label="Catatan tindak lanjut" value={form.notes} set={(notes) => editField({ notes })} wide textarea /><Actions actionLabel={repair ? "Kirim ulang jadwal" : "Simpan jadwal"} />
   </FormGrid></details>;
 }
 

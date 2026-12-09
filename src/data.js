@@ -1,11 +1,19 @@
 import { supabase } from "./supabase.js";
 import { createOutbox } from "./outbox.js";
 
+const newRequestId = () => globalThis.crypto?.randomUUID?.() || "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (char) => {
+  const value = Math.random() * 16 | 0;
+  return (char === "x" ? value : (value & 3) | 8).toString(16);
+});
+
 let writeScope = "";
 let writeVerified = false;
 const send = async (name, args) => {
-  const { data, error } = await supabase.rpc(name, args);
-  if (error) throw error;
+  const { data, error, status } = await supabase.rpc(name, args);
+  if (error) {
+    if (status != null && error.status == null) error.status = status;
+    throw error;
+  }
   return data;
 };
 export const pendingWrites = createOutbox({
@@ -95,11 +103,11 @@ export function saveMasterRecord(kind, item, businessId) {
 }
 
 export function voidDocument(kind, item) {
-  return rpc("void_document", { p_request_id: crypto.randomUUID(), p_kind: kind, p_document_id: item.id });
+  return rpc("void_document", { p_request_id: newRequestId(), p_kind: kind, p_document_id: item.id });
 }
 
 export function deleteMasterRecord(kind, item) {
-  return rpc("delete_master_record", { p_request_id: crypto.randomUUID(), p_kind: kind, p_document_id: item.id });
+  return rpc("delete_master_record", { p_request_id: newRequestId(), p_kind: kind, p_document_id: item.id });
 }
 
 export function saveBusinessCheck(kind, item, businessId, repair = false) {

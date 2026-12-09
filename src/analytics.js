@@ -366,6 +366,8 @@ export function dashboardComparisonAndInsights(rawData, overview, { asOf = today
   let prevPeriod;
   let currOutstanding;
   let prevOutstanding;
+  let currRemaining;
+  let currModalRemaining;
   let comparisonNote;
   let vsLabel;
   let outstandingVsLabel;
@@ -379,7 +381,10 @@ export function dashboardComparisonAndInsights(rawData, overview, { asOf = today
     const prevDayNum = Number(prevEnd.slice(-2));
     currPeriod = totals(data, { startDate: currStart, endDate: currEnd, pharmacyId });
     prevPeriod = totals(data, { startDate: prevStart, endDate: prevEnd, pharmacyId });
-    currOutstanding = totals(data, { endDate: currEnd, pharmacyId }).outstanding;
+    const currAsOf = totals(data, { endDate: currEnd, pharmacyId });
+    currOutstanding = currAsOf.outstanding;
+    currRemaining = currAsOf.remaining;
+    currModalRemaining = currAsOf.modal_remaining;
     prevOutstanding = totals(data, { endDate: prevEnd, pharmacyId }).outstanding;
     const currCompact = dashboardMonthLabel(month, "compact");
     const prevCompact = dashboardMonthLabel(prevMonth, "compact");
@@ -396,6 +401,8 @@ export function dashboardComparisonAndInsights(rawData, overview, { asOf = today
     currPeriod = summary;
     prevPeriod = months.length >= 2 ? months[months.length - 2] : totals(data, { month: prevMonth, pharmacyId });
     currOutstanding = summary.outstanding;
+    currRemaining = summary.remaining;
+    currModalRemaining = summary.modal_remaining;
     prevOutstanding = prevPeriod.outstanding;
     const prevCompact = dashboardMonthLabel(prevMonth, "compact");
     vsLabel = `vs ${prevCompact}`;
@@ -527,6 +534,10 @@ export function dashboardComparisonAndInsights(rawData, overview, { asOf = today
     currEnd,
     prevStart,
     prevEnd,
+    currPeriod,
+    currOutstanding,
+    currRemaining,
+    currModalRemaining,
     deltas,
     collectionRate,
     expiringLotsCount: expiringLots.length,

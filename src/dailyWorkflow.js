@@ -110,8 +110,8 @@ export function pendingPharmacyDelta(data, pendingEntries = [], pharmacyId = "",
 
 export function shelfCountSold(availableStock, shelfCount) {
   const raw = String(shelfCount ?? "").trim();
-  if (!raw) return { valid: false, sold: "", overflow: false };
-  const remaining = Number(raw.replace(/\D/g, ""));
+  if (!raw || !/^(?:\d+|\d{1,3}(?:\.\d{3})+)$/.test(raw)) return { valid: false, sold: "", overflow: false };
+  const remaining = Number(raw.replace(/\./g, ""));
   if (!Number.isSafeInteger(remaining) || remaining < 0) return { valid: false, sold: "", overflow: false };
   const available = Math.max(0, Number(availableStock || 0));
   if (remaining > available) return { valid: false, sold: 0, overflow: true };

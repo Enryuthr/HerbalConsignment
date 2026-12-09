@@ -54,7 +54,7 @@ const swSource = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8
 const appVersion = mainSource.match(/const APP_VERSION = "([^"]+)";/)?.[1];
 const swVersion = swSource.match(/const SHELL_CACHE = "herbal-shell-([^"]+)";/)?.[1];
 assert.ok(appVersion && swVersion, "App and service worker versions must both be defined");
-assert.equal(appVersion, "2026-12-09.2", "APP_VERSION must be bumped to release 2026-12-09.2");
+assert.equal(appVersion, "2026-12-09.3", "APP_VERSION must be bumped to release 2026-12-09.3");
 assert.equal(appVersion, swVersion, "APP_VERSION and SHELL_CACHE version must match");
 assert.match(mainSource, /@fontsource-variable\/fraunces/, "src/main.jsx must import @fontsource-variable/fraunces");
 assert.match(mainSource, /theme === "dark" \? "#101613" : "#f6f2ea"/, "src/main.jsx must sync theme-color to #101613 / #f6f2ea");
@@ -180,7 +180,7 @@ const multiDateData = {
 const salesHtml = renderToStaticMarkup(React.createElement(ui.Sales, { data: multiDateData, filters: { month: "2026-12" }, setFilters: () => {}, run: () => {}, userId: "u", businessId: "b" }));
 assert.ok(salesHtml.indexOf("6 Des 2026") !== -1 && salesHtml.indexOf("6 Des 2026") < salesHtml.indexOf("2 Des 2026"), "Sales history must show formatted Indonesian dates newest first");
 const paymentsHtml = renderToStaticMarkup(React.createElement(ui.Payments, { data: multiDateData, filters: { month: "2026-12" }, setFilters: () => {}, run: () => {}, userId: "u", businessId: "b" }));
-assert.ok(paymentsHtml.indexOf("2026-12-06") < paymentsHtml.indexOf("2026-12-01"), "Payments history must show newest date first");
+assert.ok(paymentsHtml.indexOf("6 Des 2026") !== -1 && paymentsHtml.indexOf("6 Des 2026") < paymentsHtml.indexOf("1 Des 2026"), "Payments history must show formatted Indonesian dates newest first");
 
 // PharmacyDetail short tab label + unit suffix
 const detailHtml = renderToStaticMarkup(React.createElement(PharmacyDetail, { data: multiDateData, pharmacyId: "a1", openQuick: () => {}, Table: ui.Table, Metric: ui.Metric }));

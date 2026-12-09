@@ -1,5 +1,8 @@
 export function isConnectionFailure(error) {
-  return [502, 503, 504].includes(error?.status) || (!error?.code && /fetch|network|offline|connection|timeout|timed out/i.test(error?.message || ""));
+  if (error?.code) return false;
+  return [0, 408, 502, 503, 504].includes(error?.status)
+    || error?.name === "AbortError"
+    || /fetch|load failed|abort|network|offline|connection|timeout|timed out/i.test(error?.message || "");
 }
 
 export function createOutbox({ storage, send, isOnline = () => true, isActive = () => true, onChange = () => {} }) {
@@ -60,6 +63,14 @@ export function createOutbox({ storage, send, isOnline = () => true, isActive = 
       write(scope, [...existing, entry]);
     }
     if (!isOnline() || !isActive(scope)) return { queued: true, request_id: id };
+    const queue = entries(scope);
+    const entryIndex = queue.findIndex((row) => row.id === id);
+    const pharmacyId = entry.args?.p_document?.pharmacy_id || "";
+    const blockedByEarlier = entryIndex > 0 && queue.slice(0, entryIndex).some((row) => {
+      const priorPharmacy = row.args?.p_document?.pharmacy_id || "";
+      return !pharmacyId || !priorPharmacy || priorPharmacy === pharmacyId;
+    });
+    if (blockedByEarlier) return { queued: true, request_id: id };
     try { return await transmit(scope, entry); }
     catch (error) {
       if ("confirmedResult" in error) return { ...error.confirmedResult, confirmationPending: true };

@@ -8,13 +8,12 @@ function sanitizeBoldSpan(value) {
 }
 
 export function normalizeWhatsAppPhone(phone) {
-  const digits = String(phone || "").replace(/\D/g, "");
-  if (digits.length < 8) return "";
-  if (digits.startsWith("620")) return `62${digits.slice(3)}`;
-  if (digits.startsWith("62")) return digits;
-  if (digits.startsWith("0")) return `62${digits.slice(1)}`;
-  if (digits.startsWith("8")) return `62${digits}`;
-  return digits;
+  let digits = String(phone || "").replace(/\D/g, "");
+  if (digits.startsWith("00")) digits = digits.slice(2);
+  if (digits.startsWith("620")) digits = `62${digits.slice(3)}`;
+  else if (digits.startsWith("0")) digits = `62${digits.slice(1)}`;
+  else if (digits.startsWith("8")) digits = `62${digits}`;
+  return digits.length >= 8 ? digits : "";
 }
 
 export function whatsAppUrl(phone, text = "") {
@@ -98,13 +97,26 @@ export function formatReceiptMessage(receipt, businessName = "FIFA Herbal") {
 export function formatOwnerSummaryMessage(overview, comparison, businessName = "FIFA Herbal", pharmacyLabel = "") {
   if (!overview?.summary) return "";
   const brand = sanitizeBoldSpan(businessName) || "FIFA Herbal";
-  const t = overview.summary;
+  const t = comparison?.isOngoing && comparison?.currPeriod
+    ? {
+        ...overview.summary,
+        omzet: comparison.currPeriod.omzet,
+        sold: comparison.currPeriod.sold,
+        profit: comparison.currPeriod.profit,
+        paid: comparison.currPeriod.paid,
+        outstanding: comparison.currOutstanding ?? overview.summary.outstanding,
+        remaining: comparison.currRemaining ?? overview.summary.remaining,
+        modal_remaining: comparison.currModalRemaining ?? overview.summary.modal_remaining,
+      }
+    : overview.summary;
   const periodTitle = comparison?.isOngoing
     ? `${dashboardMonthLabel(overview.month)} (s.d. ${formatDisplayDate(comparison.currEnd)})`
     : dashboardMonthLabel(overview.month);
   const deltaPart = (delta) => delta?.text ? ` (${delta.text})` : "";
-  const marginText = t.margin == null ? "" : ` · margin ${Math.round(t.margin * 100)}%`;
-  const collectText = comparison?.collectionRate != null ? ` · tertagih ${Math.round(comparison.collectionRate * 100)}%` : "";
+  const effectiveMargin = t.omzet > 0 ? t.profit / t.omzet : null;
+  const marginText = effectiveMargin == null ? "" : ` · margin ${Math.round(effectiveMargin * 100)}%`;
+  const effectiveCollectionRate = t.omzet > 0 ? t.paid / t.omzet : null;
+  const collectText = effectiveCollectionRate != null ? ` · tertagih ${Math.round(effectiveCollectionRate * 100)}%` : "";
 
   const lines = [
     `*Ringkasan Usaha — ${brand}*`,

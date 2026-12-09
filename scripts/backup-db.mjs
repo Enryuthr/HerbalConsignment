@@ -55,17 +55,25 @@ async function snapshotSession(pg) {
   const { child, done } = command("psql", ["-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1"], pg);
   const reader = createInterface({ input: child.stdout });
   const buffered = [], waiting = [];
+  const rejectAll = (error) => { for (const next of waiting.splice(0)) next.reject(error); };
   reader.on("line", (line) => { const next = waiting.shift(); if (next) next.resolve(line); else buffered.push(line); });
-  done.catch((error) => { for (const next of waiting.splice(0)) next.reject(error); });
+  reader.on("close", () => rejectAll(new Error("The backup snapshot session ended unexpectedly.")));
+  done.catch(rejectAll);
   async function query(text) {
     const result = buffered.length ? Promise.resolve(buffered.shift()) : new Promise((resolve, reject) => waiting.push({ resolve, reject }));
     child.stdin.write(`${text};\n`);
     return result;
   }
-  child.stdin.write("begin isolation level repeatable read read only;\n");
-  const id = await query("select pg_export_snapshot()");
-  if (!/^[a-f0-9-]+$/i.test(id)) throw new Error("The backup snapshot identifier is invalid.");
-  return { id, query, close: async () => { child.stdin.end("rollback;\n"); await done; reader.close(); } };
+  try {
+    child.stdin.write("begin isolation level repeatable read read only;\n");
+    const id = await query("select pg_export_snapshot()");
+    if (!/^[a-f0-9-]+$/i.test(id)) throw new Error("The backup snapshot identifier is invalid.");
+    return { id, query, close: async () => { child.stdin.end("rollback;\n"); await done; reader.close(); } };
+  } catch (error) {
+    reader.close();
+    child.kill();
+    throw error;
+  }
 }
 
 function sourceFiles() {

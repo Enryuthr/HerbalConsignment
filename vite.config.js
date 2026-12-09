@@ -32,7 +32,7 @@ function swAssetsManifest() {
         "/icons/apple-touch-icon-180.png",
       ]);
       for (const fileName of Object.keys(bundle)) {
-        if (fileName.startsWith("assets/") && (fileName.endsWith(".js") || fileName.endsWith(".css"))) {
+        if (fileName.startsWith("assets/") && /\.(?:js|css|woff2)$/.test(fileName)) {
           assets.add(`/${fileName}`);
         }
       }

@@ -25,9 +25,9 @@ export function createAppNavigation(browser) {
   function go(route) {
     const level = browser.history.state?.herbalNavigation || "home";
     if (route.get("pharmacy")) {
-      write(level === "pharmacy" ? "replaceState" : "pushState", "pharmacy", route);
-    } else if (level === "pharmacy") {
-      // Remove the detail entry before changing pages, so it never becomes an extra Back step.
+      write(level === "pharmacy" || level === "dialog" ? "replaceState" : "pushState", "pharmacy", route);
+    } else if (level === "pharmacy" || level === "dialog") {
+      // Remove the overlay/detail entry before changing pages, so it never becomes an extra Back step.
       const closing = nextPage !== null;
       nextPage = route;
       if (!closing) browser.history.back();
@@ -42,7 +42,8 @@ export function createAppNavigation(browser) {
     read,
     go,
     openDialog() {
-      if (browser.history.state?.herbalNavigation === "home") write("pushState", "page", read());
+      const level = browser.history.state?.herbalNavigation;
+      if (level === "home" || level === "page") write("pushState", "dialog", read());
     },
     onPopState() {
       if (nextPage) {

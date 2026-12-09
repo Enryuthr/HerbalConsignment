@@ -1,4 +1,4 @@
-const SHELL_CACHE = "herbal-shell-2026-12-09.2";
+const SHELL_CACHE = "herbal-shell-2026-12-09.3";
 
 function isShellAsset(pathname) {
   return pathname.startsWith("/assets/") || pathname === "/manifest.webmanifest" || pathname.startsWith("/icons/");
@@ -37,7 +37,11 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
     const names = await caches.keys();
-    await Promise.all(names.filter((name) => name.startsWith("herbal-shell-") && name !== SHELL_CACHE).map((name) => caches.delete(name)));
+    const obsolete = names
+      .filter((name) => name.startsWith("herbal-shell-") && name !== SHELL_CACHE)
+      .sort()
+      .slice(0, -1);
+    await Promise.all(obsolete.map((name) => caches.delete(name)));
     await self.clients.claim();
   })());
 });
@@ -47,7 +51,17 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
   if (request.mode === "navigate") {
-    event.respondWith(fetch(request).catch(async () => (await caches.match("/")) || Response.error()));
+    event.respondWith((async () => {
+      const cache = await caches.open(SHELL_CACHE);
+      try {
+        const response = await fetch(request);
+        if (response.ok) await cache.put("/", response.clone());
+        return response;
+      } catch {
+        const currentShell = typeof cache?.match === "function" ? await cache.match("/") : null;
+        return currentShell || (await caches.match("/")) || Response.error();
+      }
+    })());
   } else if (isShellAsset(url.pathname)) {
     event.respondWith((async () => {
       const cached = await caches.match(request);

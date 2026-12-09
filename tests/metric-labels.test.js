@@ -62,7 +62,7 @@ assert.deepEqual([...pages.DailyHome.matchAll(/>Catat (pengiriman|penjualan|pemb
 assert.doesNotMatch(pages.DailyHome, /Bantuan|Apotek terakhir diingat/);
 const paymentHistory = renderToStaticMarkup(React.createElement(ui.Payments, { ...props, filters: { month: "2026-08" } }));
 assert.match(paymentHistory, /60\.000/);
-assert.match(paymentHistory, /<summary>2026-08-15 · Rincian<\/summary>/, "The date and an explicit details action remain visible");
+assert.match(paymentHistory, /<summary>15 Agu 2026 · Rincian<\/summary>/, "The date and an explicit details action remain visible");
 const paymentDetails = paymentHistory.match(/<details class="record-details">[\s\S]*?<\/details>/)?.[0] || "";
 assert.match(paymentDetails, /PAY001/);
 assert.match(paymentDetails, /Ubah PAY001/);
