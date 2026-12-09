@@ -80,9 +80,9 @@ export default function PharmacyDetail({ data, pharmacyId, openQuick, Table, Met
         <div><dt>Terjual 90 hr</dt><dd>{numbers.format(health.sold90)} unit{health.sellThroughPct != null ? ` (${health.sellThroughPct}%)` : ""}</dd></div>
         <div><dt>Stok ≥ 3 bln</dt><dd>{numbers.format(health.agedUnits)} unit</dd></div>
       </dl>
-      {health.reasons.length > 0 && <div className="pharmacy-health-reasons">{health.reasons.map((reason) => <span key={reason} className="health-reason-chip">{reason}</span>)}</div>}
+      {health.reasons.length > 0 && <div className="pharmacy-health-reasons">{health.reasons.map((reason, idx) => <span key={reason} style={{ "--i": Math.min(idx, 7) }} className="health-reason-chip">{reason}</span>)}</div>}
     </section>}
-    <div className="workspace-actions">{["Sales", "Payments", "Deliveries", "Returns"].map((tab, index) => <button type="button" className={index ? "secondary" : undefined} key={tab} onClick={() => openQuick(tab, pharmacyId)}>{ { Sales: "Catat penjualan", Payments: "Catat pembayaran", Deliveries: "Catat pengiriman", Returns: "Catat retur" }[tab]}</button>)}</div>
+    <div className="workspace-actions">{["Sales", "Payments", "Deliveries", "Returns"].map((tab, index) => <button type="button" className={index ? "secondary" : undefined} style={{ "--i": index }} key={tab} onClick={() => openQuick(tab, pharmacyId)}>{ { Sales: "Catat penjualan", Payments: "Catat pembayaran", Deliveries: "Catat pengiriman", Returns: "Catat retur" }[tab]}</button>)}</div>
     <details className="contact-details"><summary className="dashboard-chart-summary"><span>Detail kontak</span></summary><dl className="contact-fields">
       <div><dt>Kontak</dt><dd>{pharmacy.contact_person || "Belum diisi"}</dd></div>
       <div><dt>Telepon</dt><dd>{pharmacy.phone_number ? <span className="contact-links"><a className="inline-contact-link" href={`tel:${pharmacy.phone_number.replace(/\s+/g, "")}`}><Phone aria-hidden="true" />{pharmacy.phone_number}</a>{waDigits && <a className="inline-contact-link wa-link" href={whatsAppUrl(pharmacy.phone_number)} target="_blank" rel="noopener noreferrer"><MessageCircle aria-hidden="true" />WhatsApp</a>}</span> : "Belum diisi"}</dd></div>

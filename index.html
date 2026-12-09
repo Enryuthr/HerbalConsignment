@@ -49,31 +49,57 @@
         background: linear-gradient(90deg, transparent 0%, #89cfa8 35%, #eeb360 55%, #89cfa8 75%, transparent 100%);
         background-size: 200% 100%;
       }
+      .boot-card::after {
+        content: ""; position: absolute; inset: 0; pointer-events: none;
+        background: linear-gradient(112deg, transparent 34%, rgba(240, 207, 139, 0.16) 50%, transparent 66%);
+        transform: translateX(-120%);
+        animation: bootSheen 950ms cubic-bezier(0.22, 1, 0.36, 1) 260ms forwards;
+      }
+      html[data-theme="dark"] .boot-card::after {
+        background: linear-gradient(112deg, transparent 34%, rgba(137, 207, 168, 0.12) 50%, transparent 66%);
+      }
       .boot-seal {
         position: relative; width: 42px; height: 42px; border-radius: 11px; background: #1e4d3a;
         border: 1px solid rgba(240, 207, 139, 0.45); display: grid; place-items: center; color: #f4efe4;
         animation: bootSealIn 500ms cubic-bezier(0.34, 1.36, 0.64, 1) 40ms backwards, bootSealPulse 2.4s ease-in-out 560ms infinite;
       }
+      .boot-seal::after {
+        content: ""; position: absolute; inset: -4px; border-radius: 14px; pointer-events: none;
+        border: 1px solid rgba(240, 207, 139, 0.34);
+        animation: bootRingFloat 2.4s ease-in-out 560ms infinite;
+      }
       html[data-theme="dark"] .boot-seal { background: #183a2c; border-color: rgba(137, 207, 168, 0.4); animation: bootSealIn 500ms cubic-bezier(0.34, 1.36, 0.64, 1) 40ms backwards, bootSealPulseDark 2.4s ease-in-out 560ms infinite; }
-      .boot-seal svg { width: 22px; height: 22px; }
+      html[data-theme="dark"] .boot-seal::after { border-color: rgba(137, 207, 168, 0.28); }
+      .boot-seal svg { width: 22px; height: 22px; overflow: visible; }
       .boot-seal path { stroke-dasharray: 1; stroke-dashoffset: 1; animation: bootLeafDraw 620ms cubic-bezier(0.22, 1, 0.36, 1) 120ms forwards; }
       .boot-seal path:nth-child(2) { animation-delay: 240ms; animation-duration: 440ms; }
+      .boot-seal circle { opacity: 0; transform-box: fill-box; transform-origin: center; animation: bootDewPop 340ms cubic-bezier(0.34, 1.36, 0.64, 1) 520ms forwards; }
       .boot-copy { display: grid; gap: 2px; }
       .boot-card strong { display: block; font-size: 16.5px; letter-spacing: -0.015em; animation: bootTextIn 340ms cubic-bezier(0.22, 1, 0.36, 1) 90ms backwards; }
-      .boot-card span { display: block; font-size: 13px; color: #525f57; animation: bootTextIn 340ms cubic-bezier(0.22, 1, 0.36, 1) 160ms backwards; }
+      .boot-card span { display: inline-flex; align-items: baseline; gap: 2px; font-size: 13px; color: #525f57; animation: bootTextIn 340ms cubic-bezier(0.22, 1, 0.36, 1) 160ms backwards; }
       html[data-theme="dark"] .boot-card span { color: #a4b0a6; }
+      .boot-dots { display: inline-flex; align-items: center; gap: 3px; margin-left: 3px; }
+      .boot-dots i { width: 3.5px; height: 3.5px; border-radius: 50%; background: currentColor; opacity: 0.35; animation: bootDotWave 1.2s ease-in-out infinite; }
+      .boot-dots i:nth-child(2) { animation-delay: 160ms; }
+      .boot-dots i:nth-child(3) { animation-delay: 320ms; }
       @keyframes bootAura { 0%, 100% { transform: scale(0.95); opacity: 0.72; } 50% { transform: scale(1.06); opacity: 1; } }
       @keyframes bootCardIn { from { opacity: 0; transform: translateY(12px) scale(0.96); filter: blur(3px); } to { opacity: 1; transform: none; filter: none; } }
+      @keyframes bootSheen { from { transform: translateX(-120%); } to { transform: translateX(120%); } }
       @keyframes bootSealIn { from { opacity: 0; transform: scale(0.86) rotate(-8deg); } to { opacity: 1; transform: none; } }
       @keyframes bootSealPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(23, 80, 59, 0); } 50% { box-shadow: 0 0 0 6px rgba(240, 207, 139, 0.24); } }
       @keyframes bootSealPulseDark { 0%, 100% { box-shadow: 0 0 0 0 rgba(137, 207, 168, 0); } 50% { box-shadow: 0 0 0 6px rgba(137, 207, 168, 0.22); } }
+      @keyframes bootRingFloat { 0%, 100% { opacity: 0.42; transform: scale(0.97); } 50% { opacity: 0.85; transform: scale(1.03); } }
       @keyframes bootLeafDraw { to { stroke-dashoffset: 0; } }
+      @keyframes bootDewPop { from { opacity: 0; transform: scale(0.4); } to { opacity: 1; transform: scale(1); } }
+      @keyframes bootDotWave { 0%, 80%, 100% { opacity: 0.28; transform: translateY(0); } 40% { opacity: 0.95; transform: translateY(-2px); } }
       @keyframes bootTextIn { from { opacity: 0; transform: translateY(5px); filter: blur(2px); } to { opacity: 1; transform: none; filter: none; } }
       @keyframes bootBar { from { background-position: 200% 0; } to { background-position: -200% 0; } }
       @media (prefers-reduced-motion: reduce) {
-        .boot-shell::before, .boot-card, .boot-card::before, .boot-seal, .boot-seal path, .boot-card strong, .boot-card span {
+        .boot-shell::before, .boot-card, .boot-card::before, .boot-card::after, .boot-seal, .boot-seal::after, .boot-seal path, .boot-seal circle, .boot-card strong, .boot-card span, .boot-dots i {
           animation: none !important; stroke-dashoffset: 0 !important;
         }
+        .boot-card::after { display: none; }
+        .boot-seal circle, .boot-dots i { opacity: 1 !important; transform: none !important; }
       }
     </style>
   </head>
@@ -85,9 +111,10 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path pathLength="1" d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z" />
               <path pathLength="1" d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12" />
+              <circle cx="17.8" cy="6.2" r="1.15" fill="#f0cf8b" stroke="none" />
             </svg>
           </div>
-          <div class="boot-copy"><strong>FIFA Herbal</strong><span>Memuat aplikasi&hellip;</span></div>
+          <div class="boot-copy"><strong>FIFA Herbal</strong><span>Memuat aplikasi<i class="boot-dots" aria-hidden="true"><i></i><i></i><i></i></i></span></div>
         </div>
       </div>
     </div>

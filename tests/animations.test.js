@@ -7,6 +7,8 @@ import {
   formatAnimatedNumeric,
   easeOutCubic,
   computeMonthDirection,
+  computeStepDirection,
+  computeStaggerIndex,
   prefersReducedMotion,
 } from "../src/motion.js";
 
@@ -64,6 +66,21 @@ import {
   assert.equal(formatAnimatedNumeric(plusVariance, 2), "+2 unit");
   assert.equal(formatAnimatedNumeric(plusVariance, 0), "0 unit");
   assert.equal(formatAnimatedNumeric(plusVariance, -1), "-1 unit");
+
+  const positions = parseAnimatedNumeric("5 posisi");
+  assert.equal(positions.value, 5);
+  assert.equal(positions.suffix, " posisi");
+  assert.equal(formatAnimatedNumeric(positions, 12), "12 posisi");
+
+  const shortMonths = parseAnimatedNumeric("6 bln");
+  assert.equal(shortMonths.value, 6);
+  assert.equal(shortMonths.suffix, " bln");
+  assert.equal(formatAnimatedNumeric(shortMonths, 3), "3 bln");
+
+  const shipments = parseAnimatedNumeric("4 pengiriman");
+  assert.equal(shipments.value, 4);
+  assert.equal(shipments.suffix, " pengiriman");
+  assert.equal(formatAnimatedNumeric(shipments, 10), "10 pengiriman");
 }
 
 // Non-numeric strings & boundary invalid inputs must return null safely
@@ -89,6 +106,20 @@ assert.equal(computeMonthDirection("2026-01", "2025-12"), "prev");
 assert.equal(computeMonthDirection("2026-12", ""), "reset");
 assert.equal(computeMonthDirection("", "2026-12"), "next");
 assert.equal(computeMonthDirection("2026-12", "2026-12"), "");
+
+// Step direction & stagger clamping helpers
+assert.equal(computeStepDirection(0, 3), "forward");
+assert.equal(computeStepDirection(4, 1), "backward");
+assert.equal(computeStepDirection(2, 2), "");
+for (const bad of [[-1, 2], [2, -1], [NaN, 1], [1, Infinity], [null, 2]]) {
+  assert.equal(computeStepDirection(bad[0], bad[1]), "", `Invalid indices ${bad} must return empty direction`);
+}
+assert.equal(computeStaggerIndex(0, 8), 0);
+assert.equal(computeStaggerIndex(5, 8), 5);
+assert.equal(computeStaggerIndex(20, 8), 7, "Stagger index must clamp to maxItems - 1 so long lists never feel sluggish");
+assert.equal(computeStaggerIndex(-4, 8), 0);
+assert.equal(computeStaggerIndex(NaN, 8), 0);
+assert.equal(computeStaggerIndex(3, 0), 0);
 
 // Reduced motion helper degrades safely outside browser
 assert.equal(prefersReducedMotion(), false);
@@ -436,30 +467,43 @@ assert.match(businessSource, /<dl className="review-totals">[\s\S]*?<Val value=\
   assert.equal(spanReset.children.join(""), "Tampilkan 13");
   assert.notEqual(spanReset.props.key, span1.props.key, "Changing row count while collapsed must animate button label swap");
 
-  // DashboardChartsGrid keys ranking chart-period on month with text-swap, keys chart-description with text-swap, and forwards resetKey to DashboardTrend
-  const grid = chartMod.DashboardChartsGrid({
+  // DashboardChartsGrid keys ranking chart-period on month with text-swap, keys chart-description with text-swap, and forwards resetKey to DashboardTrend & DashboardRanking
+  resetHooks();
+  const gridProps = {
     charts: [
-      { id: "sales", title: "Trend", description: "Desc A", rows: sixMonthsA, series: [{ key: "omzet", label: "Omzet" }], format: String, unit: "Rp", headers: ["B", "O"] },
-      { id: "products", title: "Top", rows: manyRows, format: String, headers: ["P", "V"] },
-      { id: "expenses", title: "Biaya", description: "Desc Unallocated", rows: null, format: String, headers: ["K", "B"] },
+      { id: "sales", shortTitle: "Penjualan", title: "Trend", description: "Desc A", rows: sixMonthsA, series: [{ key: "omzet", label: "Omzet" }], format: String, unit: "Rp", headers: ["B", "O"] },
+      { id: "products", shortTitle: "Produk", title: "Top", rows: manyRows, format: String, headers: ["P", "V"] },
+      { id: "expenses", shortTitle: "Biaya", title: "Biaya", description: "Desc Unallocated", rows: null, format: String, headers: ["K", "B"] },
     ],
     month: "2026-12",
     currentMonth: "2026-12",
     periodKey: "2026-12:ph-1",
     Table: "table",
-  });
-  const periods = findNodes(grid, (n) => n.tag === "span" && String(n.props.className || "").includes("chart-period"));
-  assert.equal(periods[0].props.key, "6m");
-  assert.equal(periods[0].props.className, "chart-period");
-  assert.equal(periods[1].props.key, "2026-12");
-  assert.equal(periods[1].props.className, "chart-period text-swap");
-  const descNodes = findNodes(grid, (n) => n.tag === "p" && String(n.props.className || "").includes("chart-description"));
+  };
+  const gridTrend = renderWithHooks(() => chartMod.DashboardChartsGrid(gridProps));
+  const trendPeriod = findNodes(gridTrend, (n) => n.tag === "span" && String(n.props.className || "").includes("chart-period"))[0];
+  assert.equal(trendPeriod.props.key, "6m");
+  assert.equal(trendPeriod.props.className, "chart-period");
+  const descNodes = findNodes(gridTrend, (n) => n.tag === "p" && String(n.props.className || "").includes("chart-description"));
   assert.equal(descNodes[0].props.key, "Desc A", "DashboardChartsGrid description must key on description text");
   assert.match(descNodes[0].props.className, /\btext-swap\b/, "DashboardChartsGrid description must animate via text-swap");
-  const unallocatedEmpty = findNodes(grid, (n) => n.tag === "p" && String(n.props.className || "").includes("empty-state"))[0];
-  assert.match(unallocatedEmpty.props.className, /\btext-swap\b/, "Unallocated chart empty state must animate via text-swap");
-  const trendEl = findNodes(grid, (n) => n.tag === chartMod.DashboardTrend)[0];
+  const trendEl = findNodes(gridTrend, (n) => n.tag === chartMod.DashboardTrend)[0];
   assert.equal(trendEl.props.resetKey, "2026-12:ph-1", "DashboardChartsGrid must forward periodKey as resetKey to DashboardTrend");
+
+  // Switch to ranking tab (products)
+  findNodes(gridTrend, (n) => n.tag === "button" && n.props.id === "dashboard-products-tab")[0].props.onClick();
+  const gridRanking = renderWithHooks(() => chartMod.DashboardChartsGrid(gridProps));
+  const rankingPeriod = findNodes(gridRanking, (n) => n.tag === "span" && String(n.props.className || "").includes("chart-period"))[0];
+  assert.equal(rankingPeriod.props.key, "2026-12");
+  assert.equal(rankingPeriod.props.className, "chart-period text-swap");
+  const rankingEl = findNodes(gridRanking, (n) => n.tag === chartMod.DashboardRanking)[0];
+  assert.equal(rankingEl.props.resetKey, "2026-12:ph-1", "DashboardChartsGrid must forward periodKey as resetKey to DashboardRanking");
+
+  // Switch to unallocated expenses tab (rows: null)
+  findNodes(gridRanking, (n) => n.tag === "button" && n.props.id === "dashboard-expenses-tab")[0].props.onClick();
+  const gridUnallocated = renderWithHooks(() => chartMod.DashboardChartsGrid(gridProps));
+  const unallocatedEmpty = findNodes(gridUnallocated, (n) => n.tag === "p" && String(n.props.className || "").includes("empty-state"))[0];
+  assert.match(unallocatedEmpty.props.className, /\btext-swap\b/, "Unallocated chart empty state must animate via text-swap");
 }
 
 // 4c. AgedStockBreakdown delivery month label animation + fallback chart sync + CSS cleanliness guards
@@ -501,5 +545,306 @@ assert.match(mainSource, /const activeDetailId = detailPharmacyId \|\| renderedD
 assert.match(mainSource, /\["profit",\s*pharmacyId \? "Laba sebelum biaya bersama" : "Keuntungan",/, "Rata-rata bulanan must key metrics on stable ids so AnimatedValue rolls cleanly when pharmacyId changes");
 assert.match(mainSource, /captionKey:\s*`\$\{t\.deliveryCount\}:\$\{t\.sent\}:\$\{t\.modal_delivered\}`/, "Sisa stok JSX caption must supply captionKey so delivery totals animate cleanly");
 assert.match(businessSource, /<span key=\{installment \? "edit" : "add"\}>\{installment \? "Ubah cicilan" : "Atur cicilan"\}<\/span>/, "StockSpendingLimit disclosure label must key on installment state while keeping plain span markup");
+
+// --- 5. Detailed Micro-Interaction & Attention-to-Detail Verification ---
+{
+  const findNodes = (node, predicate) => {
+    if (Array.isArray(node)) return node.flatMap((child) => findNodes(child, predicate));
+    if (!node || typeof node !== "object") return [];
+    return [...(predicate(node) ? [node] : []), ...findNodes(node.children, predicate)];
+  };
+  const mockReact = {
+    Fragment: "fragment",
+    createElement: (tag, props, ...children) => ({ tag, props: props || {}, children: children.flat() }),
+  };
+
+  // 5a. DashboardTrend crosshair, focus spotlight, directional readout scrub, line area wash & active dot halo
+  const chartCodeNoImport = chartSource.replace(/^import\s+[\s\S]*?;\s*\r?\n/, "").replace(/export\s+function\s+/g, "function ");
+  let states = [];
+  let refs = [];
+  let effectDeps = [];
+  let pendingEffects = [];
+  let stateIdx = 0;
+  let refIdx = 0;
+  let effectIdx = 0;
+  const chartMod = runInNewContext(transformSync(`${chartCodeNoImport}\n({ DashboardTrend, DashboardRanking, DashboardChartsGrid });`, { loader: "jsx" }).code, {
+    React: mockReact,
+    useState(initial) {
+      const i = stateIdx++;
+      if (!(i in states)) states[i] = typeof initial === "function" ? initial() : initial;
+      return [states[i], (v) => { states[i] = typeof v === "function" ? v(states[i]) : v; }];
+    },
+    useRef(initial) { return refs[refIdx++] ||= { current: initial }; },
+    useEffect(fn, deps) {
+      const i = effectIdx++;
+      const prev = effectDeps[i];
+      const changed = !prev || !deps || deps.length !== prev.length || deps.some((d, idx) => d !== prev[idx]);
+      if (changed) {
+        effectDeps[i] = deps;
+        pendingEffects.push(fn);
+      }
+    },
+    window: { addEventListener() {}, removeEventListener() {} },
+  });
+  const resetHooks = () => { states = []; refs = []; effectDeps = []; pendingEffects = []; };
+  const render = (fn) => {
+    stateIdx = 0; refIdx = 0; effectIdx = 0; pendingEffects = [];
+    const tree = fn();
+    for (const effect of pendingEffects) effect();
+    return tree;
+  };
+
+  const sixMonths = ["2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12"].map((m, i) => ({ month: m, gross: (i + 1) * 1200, profit: (i + 1) * 800 }));
+  const lineProps = {
+    title: "Keuntungan penjualan",
+    rows: sixMonths,
+    series: [{ key: "gross", label: "Laba" }, { key: "profit", label: "Untung" }],
+    line: true,
+    format: String,
+    unit: "Rp",
+    currentMonth: "2026-12",
+    resetKey: "2026-12:",
+  };
+
+  resetHooks();
+  let t = render(() => chartMod.DashboardTrend(lineProps));
+  assert.equal(findNodes(t, (n) => n.tag === "linearGradient" && n.props.className === "chart-color-0").length, 1, "Line chart gradient must carry series color class so currentColor resolves properly");
+  assert.equal(findNodes(t, (n) => n.tag === "polygon" && String(n.props.className || "").includes("chart-area")).length, 2, "Line chart must render botanical area gradient wash per series");
+  assert.equal(findNodes(t, (n) => n.props.className === "chart-crosshair")[0].props["data-visible"], undefined, "Crosshair starts hidden before hover/select");
+  assert.equal(findNodes(t, (n) => n.props.className === "chart-series-layer")[0].props["data-has-active"], undefined, "Series spotlight dims only when a point is active");
+  assert.equal(findNodes(t, (n) => String(n.props.className || "").includes("chart-dot-halo")).length, 0, "No dot halo when nothing is active");
+
+  // Hover month 1 -> crosshair & active band visible, spotlight active, halo rendered for active dots, no fly-in glide on first hover
+  findNodes(t, (n) => n.props.className === "chart-point")[1].props.onMouseEnter();
+  t = render(() => chartMod.DashboardTrend(lineProps));
+  const crosshair1 = findNodes(t, (n) => n.props.className === "chart-crosshair")[0];
+  const band1 = findNodes(t, (n) => n.props.className === "chart-active-band")[0];
+  assert.equal(crosshair1.props["data-visible"], "true");
+  assert.equal(crosshair1.props["data-glide"], undefined, "First hover from hidden must appear directly on hovered month without flying across chart");
+  assert.equal(band1.props["data-visible"], "true");
+  assert.equal(band1.props["data-glide"], undefined, "First hover active band must appear directly in place without flying across chart");
+  assert.match(crosshair1.props.style.transform, /^translateX\(\d+(?:\.\d+)?px\)$/);
+  assert.equal(findNodes(t, (n) => n.props.className === "chart-series-layer")[0].props["data-has-active"], "true");
+  assert.equal(findNodes(t, (n) => String(n.props.className || "").includes("chart-dot-halo")).length, 2, "Active month renders halo behind each series dot");
+
+  // Scrub forward 1 -> 4 enables data-glide="true", sets data-dir="next" and moves crosshair right
+  findNodes(t, (n) => n.props.className === "chart-point")[4].props.onMouseEnter();
+  t = render(() => chartMod.DashboardTrend(lineProps));
+  const crosshair4 = findNodes(t, (n) => n.props.className === "chart-crosshair")[0];
+  assert.notEqual(crosshair4.props.style.transform, crosshair1.props.style.transform, "Crosshair must glide to newly hovered month");
+  assert.equal(crosshair4.props["data-glide"], "true", "Scrubbing between active columns must glide crosshair smoothly");
+  assert.equal(findNodes(t, (n) => n.props.className === "chart-active-band")[0].props["data-glide"], "true", "Scrubbing between active columns must glide active column band smoothly");
+  assert.equal(findNodes(t, (n) => n.props.className === "chart-point-detail-inner")[0].props["data-dir"], "next");
+
+  // Scrub backward 4 -> 0 sets data-dir="prev"
+  findNodes(t, (n) => n.props.className === "chart-point")[0].props.onMouseEnter();
+  t = render(() => chartMod.DashboardTrend(lineProps));
+  assert.equal(findNodes(t, (n) => n.props.className === "chart-point-detail-inner")[0].props["data-dir"], "prev");
+
+  // Leaving SVG releases transient hover spotlight & hides crosshair cleanly
+  findNodes(t, (n) => n.tag === "svg")[0].props.onMouseLeave();
+  t = render(() => chartMod.DashboardTrend(lineProps));
+  assert.equal(findNodes(t, (n) => n.props.className === "chart-series-layer")[0].props["data-has-active"], undefined, "Mouse leaving chart must release spotlight dimming");
+  assert.equal(findNodes(t, (n) => n.props.className === "chart-crosshair")[0].props["data-visible"], undefined, "Mouse leaving chart must fade out crosshair");
+
+  // Clicking pins a month so it survives mouseleave, and clicking the same month again unpins it cleanly
+  findNodes(t, (n) => n.props.className === "chart-point")[2].props.onClick();
+  t = render(() => chartMod.DashboardTrend(lineProps));
+  findNodes(t, (n) => n.tag === "svg")[0].props.onMouseLeave();
+  t = render(() => chartMod.DashboardTrend(lineProps));
+  assert.equal(findNodes(t, (n) => n.props.className === "chart-point")[2].props["aria-pressed"], true, "Explicitly clicked month remains pinned after mouseleave");
+  findNodes(t, (n) => n.props.className === "chart-point")[2].props.onClick();
+  t = render(() => chartMod.DashboardTrend(lineProps));
+  assert.equal(findNodes(t, (n) => n.props.className === "chart-point")[2].props["aria-pressed"], false, "Clicking already-pinned month toggles selection off cleanly");
+
+  // Edge case: line chart with single row or null value omits area polygon cleanly without NaN
+  resetHooks();
+  const singleLine = render(() => chartMod.DashboardTrend({ ...lineProps, rows: [sixMonths[0]] }));
+  assert.equal(findNodes(singleLine, (n) => n.tag === "polygon").length, 0, "Single-point line chart must omit area polygon");
+  resetHooks();
+  const partialLine = render(() => chartMod.DashboardTrend({ ...lineProps, rows: [{ month: "2026-11", gross: 100, profit: null }, { month: "2026-12", gross: 200, profit: 50 }] }));
+  assert.equal(findNodes(partialLine, (n) => n.tag === "polygon").length, 1, "Series with null values must skip area polygon to avoid NaN points");
+
+  // 5b. DashboardRanking top-3 rank attributes
+  resetHooks();
+  const rankTree = render(() => chartMod.DashboardRanking({
+    rows: [1, 2, 3, 4].map((n) => ({ id: `r${n}`, label: `Item ${n}`, value: 100 - n })),
+    format: String,
+    resetKey: "2026-12:",
+  }));
+  const rankItems = findNodes(rankTree, (n) => n.tag === "li");
+  assert.deepEqual(rankItems.map((li) => li.props["data-rank"]), [1, 2, 3, undefined], "Top 3 ranking items expose data-rank 1..3 for subtle podium accent");
+
+  // 5c. DashboardChartsGrid directional stage, mobile group-switch attribute, and layout-immune sliding pill measurement
+  resetHooks();
+  const gridProps = {
+    charts: [
+      { id: "sales", shortTitle: "Penjualan", title: "Penjualan", rows: sixMonths, series: [{ key: "gross", label: "Penjualan" }], format: String, unit: "Rp", headers: ["B", "O"] },
+      { id: "profit", shortTitle: "Keuntungan", title: "Keuntungan", rows: sixMonths, series: [{ key: "profit", label: "Untung" }], line: true, format: String, unit: "Rp", headers: ["B", "U"] },
+      { id: "products", shortTitle: "Produk", title: "Produk", rows: [{ id: "p1", label: "Teh", value: 10 }], format: String, headers: ["P", "V"] },
+    ],
+    month: "2026-12",
+    currentMonth: "2026-12",
+    periodKey: "2026-12:",
+    Table: "table",
+  };
+  const renderGridWithLayout = () => {
+    stateIdx = 0; refIdx = 0; effectIdx = 0; pendingEffects = [];
+    const tree = chartMod.DashboardChartsGrid(gridProps);
+    const tablistNode = findNodes(tree, (n) => n.props.className === "analytics-tablist")[0];
+    const containerObj = { id: "tablist" };
+    if (tablistNode?.props?.ref) tablistNode.props.ref.current = containerObj;
+    const tabButtons = findNodes(tree, (n) => n.tag === "button" && n.props.role === "tab");
+    tabButtons.forEach((btn, idx) => {
+      btn.props.ref?.({ offsetLeft: 0, offsetTop: idx * 40, offsetWidth: 200, offsetHeight: 36, offsetParent: containerObj });
+    });
+    for (const effect of pendingEffects) effect();
+    return tree;
+  };
+  let g = renderGridWithLayout();
+  g = renderGridWithLayout(); // Commit measured navPill state
+  const pill0 = findNodes(g, (n) => n.props.className === "analytics-sliding-pill")[0];
+  assert.ok(pill0, "Analytics tablist must render measured sliding pill");
+  assert.equal(pill0.props.role, "none", "Sliding pill inside role='tablist' must carry role='none' for WAI-ARIA 1.2 compliance");
+  assert.equal(pill0.props.style.transform, "translate3d(0px, 0px, 0)");
+  assert.equal(findNodes(g, (n) => n.props.className === "analytics-group-switch")[0].props["data-active-group"], "trend");
+
+  // Move forward: sales (0) -> products (2) with visible prev tab glides smoothly (data-snap absent)
+  findNodes(g, (n) => n.props.id === "dashboard-products-tab")[0].props.onClick();
+  g = renderGridWithLayout();
+  g = renderGridWithLayout();
+  assert.equal(findNodes(g, (n) => String(n.props.className || "").includes("analytics-stage-inner"))[0].props["data-dir"], "forward");
+  assert.equal(findNodes(g, (n) => n.props.className === "analytics-group-switch")[0].props["data-active-group"], "month");
+  const pill2 = findNodes(g, (n) => n.props.className === "analytics-sliding-pill")[0];
+  assert.equal(pill2.props.style.transform, "translate3d(0px, 80px, 0)");
+  assert.equal(pill2.props["data-snap"], undefined, "Desktop / in-group move must glide smoothly without data-snap");
+
+  // Move backward: products (2) -> sales (0)
+  findNodes(g, (n) => n.props.id === "dashboard-sales-tab")[0].props.onClick();
+  g = renderGridWithLayout();
+  assert.equal(findNodes(g, (n) => String(n.props.className || "").includes("analytics-stage-inner"))[0].props["data-dir"], "backward");
+
+  // Mobile hidden-group switch (prev tab offsetWidth === 0) snaps pill instead of flying from hidden group
+  findNodes(g, (n) => n.props.id === "dashboard-products-tab")[0].props.onClick();
+  stateIdx = 0; refIdx = 0; effectIdx = 0; pendingEffects = [];
+  g = chartMod.DashboardChartsGrid(gridProps);
+  const mobileContainer = { id: "tablist", offsetWidth: 360 };
+  findNodes(g, (n) => n.props.className === "analytics-tablist")[0].props.ref.current = mobileContainer;
+  findNodes(g, (n) => n.tag === "button" && n.props.role === "tab").forEach((btn) => {
+    const isMonth = btn.props.id === "dashboard-products-tab";
+    btn.props.ref?.({ offsetLeft: 0, offsetTop: 0, offsetWidth: isMonth ? 110 : 0, offsetHeight: isMonth ? 44 : 0, offsetParent: mobileContainer });
+  });
+  for (const effect of pendingEffects) effect();
+  stateIdx = 0; refIdx = 0; effectIdx = 0; pendingEffects = [];
+  g = chartMod.DashboardChartsGrid(gridProps);
+  assert.equal(findNodes(g, (n) => n.props.className === "analytics-sliding-pill")[0].props["data-snap"], "true", "Switching across hidden mobile groups must snap sliding pill cleanly");
+
+  // 5d. Field stepper alternating micro-tick without remounting input
+  const fieldStart = mainSource.indexOf("function Field(");
+  const fieldCode = mainSource.slice(fieldStart, mainSource.indexOf("\nfunction Lookup(", fieldStart));
+  let fStates = [];
+  let fStateIdx = 0;
+  let fRefs = [];
+  let fRefIdx = 0;
+  let scheduledTimers = [];
+  const FieldFn = runInNewContext(transformSync(`${fieldCode}\nField;`, { loader: "jsx" }).code, {
+    React: mockReact,
+    useState(initial) {
+      const i = fStateIdx++;
+      if (!(i in fStates)) fStates[i] = typeof initial === "function" ? initial() : initial;
+      return [fStates[i], (v) => { fStates[i] = typeof v === "function" ? v(fStates[i]) : v; }];
+    },
+    useRef(initial) { return fRefs[fRefIdx++] ||= { current: initial }; },
+    useEffect() {},
+    useId: () => "field-1",
+    setTimeout: (fn) => { const id = scheduledTimers.length + 1; scheduledTimers.push({ id, fn, cleared: false }); return id; },
+    clearTimeout: (id) => { const t = scheduledTimers.find((item) => item.id === id); if (t) t.cleared = true; },
+    digitsOnly: (v) => String(v ?? "").replace(/\D/g, ""),
+    numbers: new Intl.NumberFormat("id-ID"),
+    byText: (a, b) => String(a).localeCompare(String(b)),
+    stepQuantity: (digits, delta, min, max) => String(Math.min(max, Math.max(min, Number(digits || 0) + delta))),
+  });
+  let qtyVal = "2";
+  const renderField = () => {
+    fStateIdx = 0; fRefIdx = 0;
+    return FieldFn({ label: "Jumlah", type: "number", value: qtyVal, set: (v) => { qtyVal = v; }, min: "1", max: "10", stepper: true });
+  };
+  let fieldTree = renderField();
+  assert.equal(findNodes(fieldTree, (n) => n.props.className === "quantity-control")[0].props["data-step"], undefined);
+  findNodes(fieldTree, (n) => n.tag === "button")[1].props.onClick(); // +
+  fieldTree = renderField();
+  assert.equal(qtyVal, "3");
+  assert.equal(findNodes(fieldTree, (n) => n.props.className === "quantity-control")[0].props["data-step"], "up-a");
+  findNodes(fieldTree, (n) => n.tag === "button")[1].props.onClick(); // + again alternates to up-b and clears prior timeout
+  fieldTree = renderField();
+  assert.equal(qtyVal, "4");
+  assert.equal(findNodes(fieldTree, (n) => n.props.className === "quantity-control")[0].props["data-step"], "up-b");
+  assert.equal(scheduledTimers[0].cleared, true, "Rapid step click must cancel prior auto-clear timer");
+  findNodes(fieldTree, (n) => n.tag === "button")[0].props.onClick(); // -
+  fieldTree = renderField();
+  assert.equal(qtyVal, "3");
+  assert.equal(findNodes(fieldTree, (n) => n.props.className === "quantity-control")[0].props["data-step"], "down-a");
+  assert.equal(findNodes(fieldTree, (n) => n.tag === "input")[0].props.key, undefined, "Stepper input must never remount on step pulse so focus stays intact");
+  // Once idle timer expires, data-step clears so switching tabs never replays stale ticks
+  scheduledTimers.at(-1).fn();
+  fieldTree = renderField();
+  assert.equal(findNodes(fieldTree, (n) => n.props.className === "quantity-control")[0].props["data-step"], undefined, "Idle stepper must clear data-step after animation completes");
+
+  // 5d-2. Overlapping & duplicate toast() calls must cancel stale timers and assign unique keys
+  const toastSlice = mainSource.slice(mainSource.indexOf("const toastTimers = new WeakMap();"), mainSource.indexOf("function sleep("));
+  const toastQueue = [];
+  const { toast: toastFn } = runInNewContext(`${toastSlice}\n({ toast });`, {
+    WeakMap,
+    setTimeout: (fn, ms) => { const id = toastQueue.length + 1; toastQueue.push({ id, fn, ms, cleared: false }); return id; },
+    clearTimeout: (id) => { const t = toastQueue.find((item) => item.id === id); if (t) t.cleared = true; },
+  });
+  let toastVal = "";
+  const setToastVal = (next) => { toastVal = typeof next === "function" ? next(toastVal) : next; };
+  toastFn(setToastVal, "Tersimpan");
+  const firstToast = toastVal;
+  assert.equal(firstToast.text, "Tersimpan");
+  assert.equal(toastQueue[0].ms, 3500);
+  toastFn(setToastVal, "Tersimpan"); // Same text back-to-back must produce a new key & cancel timer 1
+  const secondToast = toastVal;
+  assert.equal(secondToast.text, "Tersimpan");
+  assert.notEqual(secondToast.id, firstToast.id, "Duplicate toast message must get a fresh key so toastEnter and 3.5s progress bar restart");
+  assert.equal(toastQueue[0].cleared, true, "Second toast must clear previous timer so it never dismisses early");
+  toastQueue[0].fn(); // Even if stale timer ran, id guard keeps secondToast alive
+  assert.equal(toastVal.id, secondToast.id);
+  toastQueue[1].fn(); // Active timer clears cleanly
+  assert.equal(toastVal, "");
+}
+
+// 5e. Detailed animation CSS, boot splash, checkmark seal, copy feedback & hygiene guards
+assert.match(htmlSource, /@keyframes bootSheen/, "index.html boot card must include subtle entrance sheen");
+assert.match(htmlSource, /@keyframes bootRingFloat/, "index.html boot seal must render breathing outer ring");
+assert.match(htmlSource, /@keyframes bootDewPop/, "index.html boot leaf SVG must include dewdrop pop detail");
+assert.match(htmlSource, /@keyframes bootDotWave/, "index.html boot label must animate staggered loading dots");
+assert.match(businessSource, /save-check-badge[\s\S]*?<circle pathLength=\{1\}[\s\S]*?<path pathLength=\{1\}/, "SaveConfirmation saved state must draw handcrafted botanical checkmark seal");
+assert.match(businessSource, /save-pending-dot/, "SaveConfirmation pending offline state must render calm amber indicator instead of checkmark");
+assert.match(businessSource, /data-ready=\{pharmacy && !loading \? "true" : undefined\}/, "DailyHome actions must trigger sequential wake when a pharmacy is selected");
+assert.match(businessSource, /data-copied=\{copyState === "copied" \? "true" : undefined\}/, "Copy buttons in BusinessTools must expose emerald copied state");
+assert.match(mainSource, /data-copied=\{copyState === "copied" \? "true" : undefined\}/, "Dashboard WA summary copy button must expose emerald copied state");
+assert.match(mainSource, /data-flash=\{flash \|\| undefined\}/, "Currency input must support Bayar lunas confirmation ring flash");
+assert.doesNotMatch(cssSource, /transition:\s*all\b/, "styles.css must never use transition: all");
+assert.match(cssSource, /@keyframes editorialSheen/, "Hero Penjualan KPI card must include one-shot editorial sheen");
+assert.match(cssSource, /@keyframes analyticsStageForward[\s\S]*?@keyframes analyticsStageBackward/, "Analytics stage must animate directionally");
+assert.match(cssSource, /@keyframes chartAreaReveal/, "Line charts must reveal botanical area wash left-to-right");
+assert.match(cssSource, /@keyframes checkMarkDraw/, "SaveConfirmation checkmark must draw SVG stroke smoothly");
+assert.match(cssSource, /@keyframes toastProgress/, "Toast must show 3500ms lifetime countdown bar");
+assert.match(cssSource, /@keyframes stepTickUpA[\s\S]*?@keyframes stepTickUpB/, "Quantity stepper must alternate tick animations without remounting input");
+assert.match(cssSource, /@keyframes lunasFlashA[\s\S]*?@keyframes lunasFlashB/, "Bayar lunas must alternate emerald confirmation ring flash");
+assert.match(cssSource, /@media print[\s\S]*?body\.printing-statement #pharmacy-statement::after\s*\{\s*display:\s*none !important;/, "Print mode must hide decorative statement top rule");
+assert.match(cssSource, /\.chart-negative\s*\{[^}]*color:\s*var\(--brand\);/, "Negative chart series must declare color: var(--brand) so dot halo currentColor renders red, not ink");
+assert.match(cssSource, /\.chart-dot\s*\{[^}]*opacity\s+170ms/, "Chart dots must smoothly transition opacity during series spotlight dimming");
+assert.match(cssSource, /\.chart-active-band\[data-glide="true"\]/, "Chart active column band must glide only while scrubbing between active columns");
+assert.match(cssSource, /\.analytics-tablist\[data-indicator="ready"\] \.analytics-nav-item:not\(\.active\)\s*\{\s*background:\s*transparent;/, "Mobile analytics chips must stay transparent when sliding pill is ready so pill is never occluded");
+assert.match(cssSource, /@keyframes dailyActionWake\s*\{\s*0%\s*\{\s*background-color:\s*transparent;/, "Daily action wake wave must start transparent so buttons cascade sequentially instead of flashing simultaneously");
+{
+  const reducedBlock = cssSource.match(/@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?\n\}/)?.[0] || "";
+  assert.match(reducedBlock, /button:not\(\.lookup-clear\):active:not\(:disabled\)/, "Reduced motion must exclude lookup-clear from !important active transform reset so vertical centering is preserved");
+  assert.match(reducedBlock, /\.analytics-sliding-pill,[\s\S]*?\.analytics-group-switch::before,[\s\S]*?\.chart-active-band,[\s\S]*?\.chart-crosshair\s*\{\s*transition:\s*none !important;/, "Reduced motion must snap gliding indicators, active column band and chart crosshair cleanly");
+  assert.match(reducedBlock, /\.toast::after,\s*\.save-check-badge::after\s*\{\s*display:\s*none;/, "Reduced motion must hide decorative progress bar and burst halo");
+}
 
 console.log("Botanical Ledger animation helpers, RAF interpolation, sliding indicators & CSS guards passed");

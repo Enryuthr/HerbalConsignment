@@ -181,34 +181,34 @@ export function DailyHome({ data, pharmacyId, setPharmacyId, recentIds = [], ope
           </div>
         </div>}
       </>}
-      {recent.length > 0 && <div className="recent-pharmacies" role="group" aria-label="Apotek terakhir"><span>Terakhir</span>{recent.map((row) => <button type="button" className="secondary" key={row.id} onClick={() => {
+      {recent.length > 0 && <div className="recent-pharmacies" role="group" aria-label="Apotek terakhir"><span>Terakhir</span>{recent.map((row, idx) => <button type="button" className="secondary" style={{ "--i": Math.min(idx, 7) }} key={row.id} onClick={() => {
         setPharmacyId(row.id);
         requestAnimationFrame(() => firstAction.current?.focus({ preventScroll: true }));
       }}>{row.name}</button>)}</div>}
     </section>
-    <div className="daily-actions" role="group" aria-label="Catat transaksi">
+    <div className="daily-actions" data-ready={pharmacy && !loading ? "true" : undefined} role="group" aria-label="Catat transaksi">
       {!pharmacy && !needsSetup && <p className="muted daily-select-hint" role="status">Pilih apotek terlebih dahulu untuk mencatat transaksi.</p>}
-      <button type="button" ref={firstAction} disabled={loading || !pharmacy} onClick={() => openQuick("Deliveries", pharmacyId)}>
+      <button type="button" ref={firstAction} data-action="delivery" style={{ "--i": 0 }} disabled={loading || !pharmacy} onClick={() => openQuick("Deliveries", pharmacyId)}>
         <span className="daily-action-icon tone-delivery" aria-hidden="true"><Truck aria-hidden="true" /></span>
         <span className="daily-action-copy"><span>Catat pengiriman</span><small>Kirim stok baru ke apotek</small></span>
         <ChevronRight aria-hidden="true" />
       </button>
-      <button type="button" disabled={loading || !pharmacy} onClick={() => openQuick("Sales", pharmacyId)}>
+      <button type="button" data-action="sales" style={{ "--i": 1 }} disabled={loading || !pharmacy} onClick={() => openQuick("Sales", pharmacyId)}>
         <span className="daily-action-icon tone-sales" aria-hidden="true"><CircleDollarSign aria-hidden="true" /></span>
         <span className="daily-action-copy"><span>Catat penjualan</span><small>Hitung dari sisa di rak atau jumlah terjual</small></span>
         <ChevronRight aria-hidden="true" />
       </button>
-      <button type="button" disabled={loading || !pharmacy} onClick={() => openQuick("Payments", pharmacyId)}>
+      <button type="button" data-action="payment" style={{ "--i": 2 }} disabled={loading || !pharmacy} onClick={() => openQuick("Payments", pharmacyId)}>
         <span className="daily-action-icon tone-payment" aria-hidden="true"><Wallet aria-hidden="true" /></span>
         <span className="daily-action-copy"><span>Catat pembayaran</span><small>Terima setoran tagihan</small></span>
         <ChevronRight aria-hidden="true" />
       </button>
     </div>
     <div className="daily-secondary">
-      <button type="button" className="secondary daily-secondary-chip" disabled={!pharmacy} onClick={() => openPharmacy(pharmacyId)}><History aria-hidden="true" /><span>Detail apotek</span></button>
-      <button type="button" className="secondary daily-secondary-chip" disabled={loading || !pharmacy} onClick={() => openQuick("Returns", pharmacyId)}><RotateCcw aria-hidden="true" /><span>Catat retur</span></button>
-      <button type="button" className="secondary daily-secondary-chip" onClick={() => navigate("Collections")}><HandCoins aria-hidden="true" /><span>Tagihan</span></button>
-      <button type="button" className="secondary daily-secondary-chip" onClick={() => navigate("Inventory")}><Layers aria-hidden="true" /><span>Stok</span></button>
+      <button type="button" className="secondary daily-secondary-chip" style={{ "--i": 0 }} disabled={!pharmacy} onClick={() => openPharmacy(pharmacyId)}><History aria-hidden="true" /><span>Detail apotek</span></button>
+      <button type="button" className="secondary daily-secondary-chip" style={{ "--i": 1 }} data-action="return" disabled={loading || !pharmacy} onClick={() => openQuick("Returns", pharmacyId)}><RotateCcw aria-hidden="true" /><span>Catat retur</span></button>
+      <button type="button" className="secondary daily-secondary-chip" style={{ "--i": 2 }} onClick={() => navigate("Collections")}><HandCoins aria-hidden="true" /><span>Tagihan</span></button>
+      <button type="button" className="secondary daily-secondary-chip" style={{ "--i": 3 }} onClick={() => navigate("Inventory")}><Layers aria-hidden="true" /><span>Stok</span></button>
     </div>
   </section>;
 }
@@ -223,7 +223,7 @@ export function SaveConfirmation({ notice, data, canEdit, onEdit, onClose, onQui
   const pharmacy = receipt ? data.pharmacies.find((row) => row.id === receipt.pharmacyId) : null;
   const receiptMessage = useMemo(() => receipt ? formatReceiptMessage(receipt, businessName) : "", [receipt, businessName]);
   const waHref = receipt ? whatsAppUrl(pharmacy?.phone_number, receiptMessage) : "";
-  const receiptLines = receipt?.lines.length > 0 && <ul className="receipt-products">{receipt.lines.map((line, index) => <li key={index}><span>{line.product}{!delivery && ` · ${numbers.format(line.quantity)} unit`}</span><b>{delivery ? `${numbers.format(line.quantity)} unit` : money.format(line.amount)}</b></li>)}</ul>;
+  const receiptLines = receipt?.lines.length > 0 && <ul className="receipt-products">{receipt.lines.map((line, index) => <li key={index} style={{ "--i": Math.min(index, 7) }}><span>{line.product}{!delivery && ` · ${numbers.format(line.quantity)} unit`}</span><b>{delivery ? `${numbers.format(line.quantity)} unit` : money.format(line.amount)}</b></li>)}</ul>;
   const savedAt = receipt?.savedAt && new Date(receipt.savedAt);
   const time = savedAt && Number.isFinite(savedAt.getTime()) ? new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(savedAt) : "";
   async function handleCopy() {
@@ -241,11 +241,11 @@ export function SaveConfirmation({ notice, data, canEdit, onEdit, onClose, onQui
   ) : [];
 
   return <section className={`save-confirmation ${notice.state}`} role="status" aria-live="polite"><div>
-    <strong>{notice.state === "saved" ? "Tersimpan di server" : "Menunggu dikirim"}</strong>
+    <strong className="save-confirmation-status">{notice.state === "saved" ? <span className="save-check-badge" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none"><circle pathLength={1} cx="10" cy="10" r="8" /><path pathLength={1} d="M6.4 10.3l2.4 2.4 4.8-5.1" /></svg></span> : <span className="save-pending-dot" aria-hidden="true" />}<span>{notice.state === "saved" ? "Tersimpan di server" : "Menunggu dikirim"}</span></strong>
     {receipt ? <><span>{delivery ? "Pengiriman" : receipt.kind === "sale" ? "Penjualan" : "Pembayaran"} · {receipt.pharmacy}</span><b className="receipt-amount">{delivery ? `${numbers.format(receipt.units)} unit dikirim` : money.format(receipt.amount)}</b>{time && <time dateTime={receipt.savedAt}>{time} WIB</time>}{delivery && receiptLines}
       <div className="receipt-quick-actions">
         <a className="button-link secondary wa-button" href={waHref} target="_blank" rel="noopener noreferrer"><MessageCircle aria-hidden="true" /><span>Kirim WA</span></a>
-        <button type="button" className="secondary" onClick={handleCopy}><span key={`icon-${copyState || "idle"}`} className="icon-swap" aria-hidden="true">{copyState === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}</span><span key={`txt-${copyState || "idle"}`} className="text-swap">{copyState === "copied" ? "Tersalin" : copyState === "error" ? "Gagal menyalin" : "Salin nota"}</span></button>
+        <button type="button" className="secondary copy-feedback-btn" data-copied={copyState === "copied" ? "true" : undefined} onClick={handleCopy}><span key={`icon-${copyState || "idle"}`} className="icon-swap" aria-hidden="true">{copyState === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}</span><span key={`txt-${copyState || "idle"}`} className="text-swap">{copyState === "copied" ? "Tersalin" : copyState === "error" ? "Gagal menyalin" : "Salin nota"}</span></button>
         {followups.map((step) => <button type="button" className="secondary" key={step.tab} onClick={() => onQuick(step.tab, receipt.pharmacyId)}>{step.label}</button>)}
       </div>
       <details className="receipt-details"><summary>Lihat catatan</summary><dl><div><dt>Kode</dt><dd>{receipt.code}</dd></div><div><dt>Tanggal transaksi</dt><dd>{formatDisplayDate(receipt.date)}</dd></div></dl>{!delivery && receiptLines}{receipt.notes && <p>{receipt.notes}</p>}{canEdit && <button type="button" className="secondary" onClick={() => onEdit(receipt)}>Perbaiki catatan</button>}</details>
@@ -494,7 +494,7 @@ function PharmacyStatement({ statement, businessName, followup, ui }) {
     <dl className="statement-balances"><div><dt>Tagihan belum dibayar</dt><dd className={statement.outstanding > 0 ? "has-debt" : undefined}><Val value={money.format(statement.outstanding)} /></dd></div><div><dt>Kredit pelanggan</dt><dd><Val value={money.format(statement.credit)} /></dd></div></dl>
     <div className="workspace-actions statement-actions">
       <a className="button-link wa-button-primary" href={waHref} target="_blank" rel="noopener noreferrer"><MessageCircle aria-hidden="true" /><span>Kirim WhatsApp</span></a>
-      <button type="button" className="secondary" onClick={handleCopy}><span key={`icon-${copyState || "idle"}`} className="icon-swap" aria-hidden="true">{copyState === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}</span><span key={`txt-${copyState || "idle"}`} className="text-swap">{copyState === "copied" ? "Tersalin" : copyState === "error" ? "Gagal menyalin" : "Salin tagihan"}</span></button>
+      <button type="button" className="secondary copy-feedback-btn" data-copied={copyState === "copied" ? "true" : undefined} onClick={handleCopy}><span key={`icon-${copyState || "idle"}`} className="icon-swap" aria-hidden="true">{copyState === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}</span><span key={`txt-${copyState || "idle"}`} className="text-swap">{copyState === "copied" ? "Tersalin" : copyState === "error" ? "Gagal menyalin" : "Salin tagihan"}</span></button>
       <button type="button" className="secondary" onClick={print}>Cetak / simpan PDF</button>
       <button type="button" className="secondary" onClick={download}>Unduh CSV</button>
     </div>

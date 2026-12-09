@@ -1,6 +1,6 @@
-// Pure motion utilities for numeric roll interpolation, directional month transitions, and reduced-motion detection.
+// Pure motion utilities for numeric roll interpolation, directional transitions, stagger budgets, and reduced-motion detection.
 
-const NUMERIC_PATTERN = /^([+-]?)(Rp[\s\u00a0]+)?(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d+))?((?:[\s\u00a0]+(?:unit|apotek|produk|hr|hari|bulan|catatan|posisi stok))|%)?$/i;
+const NUMERIC_PATTERN = /^([+-]?)(Rp[\s\u00a0]+)?(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d+))?((?:[\s\u00a0]+(?:unit|apotek|produk|hr|hari|bln|bulan|catatan|posisi stok|posisi|pengiriman))|%)?$/i;
 
 export function parseAnimatedNumeric(input) {
   if (typeof input === "number" && Number.isFinite(input)) {
@@ -59,6 +59,18 @@ export function computeMonthDirection(previousMonth, nextMonth) {
   if (!next) return "reset";
   if (!prev) return "next";
   return next > prev ? "next" : "prev";
+}
+
+export function computeStepDirection(previousIndex, nextIndex) {
+  if (!Number.isFinite(previousIndex) || !Number.isFinite(nextIndex) || previousIndex < 0 || nextIndex < 0) return "";
+  if (previousIndex === nextIndex) return "";
+  return nextIndex > previousIndex ? "forward" : "backward";
+}
+
+export function computeStaggerIndex(index, maxItems = 8) {
+  const safeIndex = Number.isFinite(index) ? Math.max(0, Math.floor(index)) : 0;
+  const safeMax = Number.isFinite(maxItems) && maxItems > 0 ? Math.floor(maxItems) : 1;
+  return Math.min(safeIndex, safeMax - 1);
 }
 
 export function prefersReducedMotion() {

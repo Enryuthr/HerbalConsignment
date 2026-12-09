@@ -218,7 +218,7 @@ export default function QuickSearch({
 
   function renderPharmacyRow(row, flatIdx) {
     const selected = flatIdx === effectiveActiveIndex;
-    return <li key={row.id} data-active={selected ? "true" : undefined} className={`quick-search-item has-side-action${selected ? " active" : ""}`}>
+    return <li key={row.id} style={{ "--i": Math.min(flatIdx, 6) }} data-active={selected ? "true" : undefined} className={`quick-search-item has-side-action${selected ? " active" : ""}`}>
       <button
         type="button"
         className="quick-search-main"
@@ -277,7 +277,7 @@ export default function QuickSearch({
           spellCheck={false}
         />
         {query && <button type="button" className="secondary icon-button quick-search-clear" aria-label="Bersihkan pencarian" onClick={() => { setQuery(""); inputRef.current?.focus(); }}><X aria-hidden="true" /></button>}
-        <button type="button" className="secondary icon-button" aria-label="Tutup pencarian" onClick={onClose}><X aria-hidden="true" /></button>
+        <button type="button" className="secondary icon-button dialog-close-btn" aria-label="Tutup pencarian" onClick={onClose}><X aria-hidden="true" /></button>
       </div>
 
       <div ref={bodyRef} className="quick-search-body">
@@ -301,7 +301,7 @@ export default function QuickSearch({
               {displayResults.products.map((row, idx) => {
                 const flatIdx = productOffset + idx;
                 const selected = flatIdx === effectiveActiveIndex;
-                return <li key={row.id} data-active={selected ? "true" : undefined} className={`quick-search-item${selected ? " active" : ""}`}>
+                return <li key={row.id} style={{ "--i": Math.min(flatIdx, 6) }} data-active={selected ? "true" : undefined} className={`quick-search-item${selected ? " active" : ""}`}>
                   <button
                     type="button"
                     className="quick-search-main"
@@ -330,7 +330,7 @@ export default function QuickSearch({
               {displayResults.transactions.map((row, idx) => {
                 const flatIdx = txOffset + idx;
                 const selected = flatIdx === effectiveActiveIndex;
-                return <li key={row.id} data-active={selected ? "true" : undefined} className={`quick-search-item${selected ? " active" : ""}`}>
+                return <li key={row.id} style={{ "--i": Math.min(flatIdx, 6) }} data-active={selected ? "true" : undefined} className={`quick-search-item${selected ? " active" : ""}`}>
                   <button
                     type="button"
                     className="quick-search-main"

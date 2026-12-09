@@ -7,6 +7,8 @@
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --ease-bounce: cubic-bezier(0.34, 1.36, 0.64, 1);
+  --ease-spring: cubic-bezier(0.2, 1.18, 0.35, 1);
+  --ease-bounce-return: cubic-bezier(0.34, 1.56, 0.64, 1);
   --duration-stagger: 36ms;
   --duration-micro: 80ms;
   --duration-quick: 150ms;
@@ -400,13 +402,67 @@ p { margin-bottom: 12px; }
 .outstanding-list button:focus-visible { outline-offset: -2px; }
 .outstanding-list button span:first-child { color: var(--primary); text-decoration: underline; text-underline-offset: 3px; overflow-wrap: break-word; min-width: 0; }
 
-/* Charts, Aged Stock & Disclosures */
+/* Charts, Aged Stock, Stock Watch & Master-Detail Analytics */
+.dashboard-stock-watch { padding: 4px 0; margin-bottom: 16px; }
+.dashboard-stock-watch.has-attention { border-color: color-mix(in srgb, var(--amber) 34%, var(--line)); }
+.dashboard-stock-watch > .panel { margin: 0; padding: 6px 18px; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.dashboard-stock-watch > details + details { border-top: 1px solid var(--line); }
+.dashboard-stock-watch > details[open] { padding-bottom: 16px; }
+.dashboard-stock-watch > details > summary { margin-inline: -10px; padding-inline: 10px; border-radius: var(--control-radius); transition: background-color 150ms ease; }
+@media (hover: hover) and (pointer: fine) {
+  .dashboard-stock-watch > details > summary:hover {
+    background: color-mix(in srgb, var(--surface-soft) 52%, transparent);
+  }
+}
+.dashboard-stock-watch .stock-queue-total { color: var(--amber); font-weight: 600; }
+.dashboard-analytics { display: grid; grid-template-columns: 236px minmax(0, 1fr); padding: 0; margin-bottom: 16px; overflow: clip; }
+.analytics-nav { display: flex; flex-direction: column; gap: 12px; padding: 16px 12px; background: color-mix(in srgb, var(--surface-soft) 56%, var(--surface)); border-inline-end: 1px solid var(--line); min-width: 0; }
+.analytics-group-switch { display: none; }
+.analytics-tablist { display: grid; gap: 16px; align-content: start; }
+.analytics-nav-group { display: grid; gap: 4px; min-width: 0; }
+.analytics-nav-label { padding: 2px 10px 4px; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: 0.055em; text-transform: uppercase; }
+.analytics-nav-items { display: grid; gap: 2px; }
+.analytics-nav-item {
+  justify-content: space-between; text-align: left; width: 100%; min-height: 36px; padding: 7px 10px 7px 13px;
+  border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--muted);
+  font-size: 13px; font-weight: 500; line-height: 1.3;
+}
+.analytics-nav-item:hover:not(:disabled) { background: transparent; color: var(--muted); border-color: transparent; }
+@media (hover: hover) and (pointer: fine) {
+  .analytics-nav-item:not(.active):hover:not(:disabled) {
+    background: color-mix(in srgb, var(--surface) 68%, transparent); color: var(--ink); border-color: transparent;
+  }
+}
+.analytics-nav-item.active, .analytics-nav-item.active:hover:not(:disabled) {
+  background: var(--surface); color: var(--primary); border-color: var(--line); font-weight: 600;
+  box-shadow: 0 1px 2px rgb(25 36 30 / 0.06);
+}
+[data-theme="dark"] .analytics-nav-item.active, [data-theme="dark"] .analytics-nav-item.active:hover:not(:disabled) {
+  background: var(--primary-soft); border-color: color-mix(in srgb, var(--primary) 30%, var(--line));
+  box-shadow: none;
+}
+.analytics-nav-title { min-width: 0; overflow-wrap: break-word; }
+.analytics-nav-badge { flex: 0 0 auto; font-size: 11px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.analytics-nav-item.active .analytics-nav-badge { color: var(--primary); opacity: 0.85; }
+.analytics-stage { min-width: 0; padding: 20px 24px; display: flex; flex-direction: column; }
+.analytics-stage-inner { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.analytics-stage-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+.analytics-stage-head h3 { margin: 0; font-size: 16px; line-height: 1.35; }
+.analytics-stage-head .chart-period { padding: 3px 9px; border-radius: 999px; background: var(--surface-soft); font-size: 11.5px; font-weight: 600; }
+.analytics-stage .chart-description { max-width: 68ch; margin: 0 0 14px; }
+.analytics-stage .chart-records { margin-top: 14px; }
 .dashboard-chart-grid { display: grid; align-items: start; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0; }
 .dashboard-chart-grid > .panel { margin: 0; min-width: 0; }
 .dashboard-chart-grid > .panel:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .dashboard-chart, .dashboard-stock-queues, .dashboard-average { padding: 10px 18px; }
 .dashboard-average-values { margin: 0; }
-.dashboard-average-values dd { margin: 0; font-weight: 700; white-space: nowrap; }
+.analytics-stage .dashboard-average-values {
+  margin: 4px 0 0; padding: 18px 20px;
+  background: color-mix(in srgb, var(--surface-soft) 52%, var(--surface));
+  border: 1px solid var(--line); border-radius: var(--control-radius); box-shadow: none;
+}
+.dashboard-average-values dd { margin: 0; font-size: 18px; font-weight: 700; line-height: 1.25; color: var(--ink); white-space: nowrap; }
+.dashboard-average-values dd.is-status { font-size: 13.5px; font-weight: 500; color: var(--muted); white-space: normal; overflow-wrap: break-word; }
 .control-disclosure { padding-block: 8px; }
 .dashboard-aged-stock { padding: 10px 18px; margin-bottom: 16px; }
 .aged-stock-heading { display: grid; gap: 2px; padding-block: 4px; }
@@ -487,11 +543,11 @@ details[open] > :is(.dashboard-chart-summary, .control-disclosure > summary, .tr
 .chart-color-0 { color: var(--primary); }
 .chart-color-1 { color: var(--chart-secondary); }
 .chart-color-2 { color: var(--amber); }
-.dashboard-chart[data-chart="stock"] .chart-color-0 { color: var(--chart-secondary); }
-.dashboard-chart[data-chart="stock"] .chart-color-1 { color: var(--primary); }
-.dashboard-chart[data-chart="stock"] .chart-point:last-child .chart-month { fill: var(--ink); font-weight: 600; }
-.chart-column.is-current { fill: var(--amber); stroke: var(--amber); }
-.chart-negative { fill: var(--brand); stroke: var(--brand); }
+:is(.dashboard-chart, .analytics-stage)[data-chart="stock"] .chart-color-0 { color: var(--chart-secondary); }
+:is(.dashboard-chart, .analytics-stage)[data-chart="stock"] .chart-color-1 { color: var(--primary); }
+:is(.dashboard-chart, .analytics-stage)[data-chart="stock"] .chart-point:last-child .chart-month { fill: var(--ink); font-weight: 600; }
+.chart-column.is-current { color: var(--amber); fill: var(--amber); stroke: var(--amber); }
+.chart-negative { color: var(--brand); fill: var(--brand); stroke: var(--brand); }
 .chart-line { fill: none; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
 .chart-column { stroke-width: 0; transition: opacity 150ms ease; }
 .chart-dot { stroke: var(--surface); stroke-width: 2; }
@@ -499,13 +555,9 @@ details[open] > :is(.dashboard-chart-summary, .control-disclosure > summary, .tr
 .chart-zero { stroke: var(--line-strong); stroke-width: 1.25; }
 .chart-tick, .chart-month, .chart-unit { fill: var(--muted); font-family: inherit; font-size: 12px; font-weight: 500; }
 .chart-unit { font-size: 11px; }
-.chart-hit-area { fill: transparent; stroke: transparent; cursor: pointer; transition: fill 150ms ease; }
+.chart-hit-area { fill: transparent; stroke: transparent; cursor: pointer; }
 .chart-point:focus { outline: none; }
 .chart-point:focus-visible .chart-hit-area { stroke: var(--primary); stroke-width: 2; }
-.chart-point[aria-pressed="true"] .chart-hit-area { fill: var(--primary-soft); fill-opacity: 0.45; }
-@media (hover: hover) and (pointer: fine) {
-  .chart-point:hover .chart-hit-area { fill: var(--primary-soft); fill-opacity: 0.45; }
-}
 .chart-point-detail { min-height: 76px; padding: 10px 0 4px; color: var(--muted); font-size: 12px; }
 .chart-point-detail strong { color: var(--ink); font-size: 13px; }
 .chart-point-detail dl { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 8px 0 0; }
@@ -1375,6 +1427,9 @@ tbody tr:focus-within td { background: color-mix(in srgb, var(--surface-soft) 62
 .reorder-pharmacy-chip { padding: 2px 4px; min-height: 28px; font-size: 12px; }
 
 /* Responsive Breakpoints */
+@media (max-width: 1220px) {
+  .analytics-stage .dashboard-average-values { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; }
+}
 @media (max-width: 1100px) {
   .app { grid-template-columns: 232px minmax(0, 1fr); }
   .content { padding-inline: 22px; }
@@ -1384,6 +1439,7 @@ tbody tr:focus-within td { background: color-mix(in srgb, var(--surface-soft) 62
   .attention-grid { grid-template-columns: minmax(0, 1fr); }
   .inventory-controls .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .report-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dashboard-analytics { grid-template-columns: 212px minmax(0, 1fr); }
 }
 @media (max-width: 980px) {
   .app { display: block; }
@@ -1411,6 +1467,50 @@ tbody tr:focus-within td { background: color-mix(in srgb, var(--surface-soft) 62
   .finance-toolbar, .inventory-controls { grid-template-columns: minmax(0, 1fr); }
   .ledger-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; }
   .inventory-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); border-left: 0; border-top: 1px solid var(--line); padding: 12px 0 0; }
+  .dashboard-analytics { grid-template-columns: minmax(0, 1fr); }
+  .analytics-nav { gap: 10px; padding: 12px 14px; border-inline-end: 0; border-bottom: 1px solid var(--line); }
+  .analytics-group-switch {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; padding: 4px;
+    background: color-mix(in srgb, var(--surface-soft) 90%, var(--bg)); border: 1px solid var(--line); border-radius: 11px;
+  }
+  .analytics-group-switch button {
+    min-height: 36px; padding: 6px 10px; background: transparent; color: var(--muted);
+    border: 1px solid transparent; border-radius: 8px; font-size: 12.5px; font-weight: 500;
+  }
+  .analytics-group-switch button:hover:not(:disabled) { background: transparent; color: var(--muted); border-color: transparent; }
+  .analytics-group-switch button[aria-pressed="true"],
+  .analytics-group-switch button[aria-pressed="true"]:hover:not(:disabled) {
+    background: var(--surface); color: var(--primary); border-color: var(--line); font-weight: 600;
+    box-shadow: 0 1px 2px rgb(25 36 30 / 0.06);
+  }
+  [data-theme="dark"] .analytics-group-switch button[aria-pressed="true"],
+  [data-theme="dark"] .analytics-group-switch button[aria-pressed="true"]:hover:not(:disabled) {
+    background: var(--primary-soft); color: var(--primary);
+    border-color: color-mix(in srgb, var(--primary) 34%, var(--line)); box-shadow: none;
+  }
+  .analytics-tablist { display: block; }
+  .analytics-nav-label { display: none; }
+  .analytics-nav-group[data-active-group="false"] { display: none; }
+  .analytics-nav-items { display: flex; flex-wrap: wrap; gap: 6px; }
+  .analytics-nav-item {
+    width: auto; flex: 0 1 auto; min-height: 36px; padding: 6px 12px;
+    border-radius: 999px; border-color: var(--line); background: var(--surface); color: var(--muted); font-size: 12.5px;
+  }
+  .analytics-nav-item:hover:not(:disabled) { background: var(--surface); color: var(--muted); border-color: var(--line); }
+  .analytics-nav-item.active, .analytics-nav-item.active:hover:not(:disabled),
+  [data-theme="dark"] .analytics-nav-item.active, [data-theme="dark"] .analytics-nav-item.active:hover:not(:disabled) {
+    background: var(--primary-soft); color: var(--primary);
+    border-color: color-mix(in srgb, var(--primary) 42%, var(--line)); box-shadow: none;
+  }
+  .analytics-stage { padding: 16px 18px; }
+}
+@media (max-width: 820px) and (hover: hover) and (pointer: fine) {
+  .analytics-group-switch button[aria-pressed="false"]:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--surface) 65%, transparent); color: var(--ink); border-color: transparent;
+  }
+  .analytics-nav-item:not(.active):hover:not(:disabled) {
+    background: var(--surface-soft); color: var(--ink); border-color: var(--line-strong);
+  }
 }
 @media (max-width: 759px) {
   .shell-card.shell-split { width: min(440px, 100%); grid-template-columns: minmax(0, 1fr); border-radius: 18px; }
@@ -1480,7 +1580,16 @@ tbody tr:focus-within td { background: color-mix(in srgb, var(--surface-soft) 62
   .outstanding-list button { display: grid; grid-template-columns: minmax(0, 1fr); }
   .dashboard-chart-grid { grid-template-columns: minmax(0, 1fr); }
   .dashboard-chart-grid > .panel:last-child:nth-child(odd) { grid-column: auto; }
+  .dashboard-stock-watch > .panel { padding: 6px 14px; }
   .dashboard-stock-queues .attention-grid { grid-template-columns: minmax(0, 1fr); }
+  .analytics-nav { padding: 12px; }
+  .analytics-group-switch button, .analytics-nav-item { min-height: 44px; }
+  .analytics-nav-item { padding: 6px 10px; font-size: 12px; }
+  .analytics-stage { padding: 14px; }
+  .analytics-stage-head { flex-wrap: wrap; gap: 6px 10px; }
+  .analytics-stage-head h3 { font-size: 15px; }
+  .analytics-stage .dashboard-average-values { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 14px; gap: 12px 14px; }
+  .dashboard-average-values dd { font-size: clamp(14.5px, 4.1vw, 16px); }
   .metric { padding: 14px; }
   .metric-details { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .metric-detail strong { font-size: 14px; }
@@ -1644,6 +1753,10 @@ tbody tr:focus-within td { background: color-mix(in srgb, var(--surface-soft) 62
   .aged-stock-valuation-item:not(:first-child) { border-top: 1px solid var(--line); padding-top: 10px; }
   .aged-stock-valuation-item:last-child { grid-column: auto; }
   .aged-stock-group .mobile-cards tr { grid-template-columns: minmax(0, 1fr); }
+  .dashboard-aged-stock .aged-stock-total { flex-direction: column; align-items: flex-end; gap: 1px; }
+  .aged-stock-sep { display: none; }
+  .analytics-group-switch button { padding: 6px; font-size: 12px; }
+  .analytics-stage .dashboard-average-values { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-height: 600px) {
@@ -1666,6 +1779,13 @@ tbody tr:focus-within td { background: color-mix(in srgb, var(--surface-soft) 62
   html.theme-transitioning .filters,
   html.theme-transitioning .table-wrap,
   html.theme-transitioning .dashboard-hero,
+  html.theme-transitioning .analytics-nav,
+  html.theme-transitioning .analytics-group-switch,
+  html.theme-transitioning .analytics-group-switch::before,
+  html.theme-transitioning .analytics-sliding-pill,
+  html.theme-transitioning .analytics-stage,
+  html.theme-transitioning .dashboard-average-values,
+  html.theme-transitioning .dashboard-trend svg :is(.chart-line, .chart-column, .chart-dot, .chart-gridline, .chart-zero, .chart-tick, .chart-month, .chart-unit, .chart-active-band),
   html.theme-transitioning .daily-actions,
   html.theme-transitioning .shell-brand-panel,
   html.theme-transitioning .shell-form-panel,
@@ -2269,7 +2389,7 @@ details[open] > :not(summary) {
 }
 :is(.dashboard-chart-summary, .control-disclosure > summary, .transaction-extra > summary, .record-details > summary, .lot-fields > summary, .metric-notes > summary, .chart-records > summary, .more-navigation > summary)::after,
 .metric-breakdown > summary .metric-head svg {
-  transition: transform 220ms var(--ease-smooth-out);
+  transition: transform 230ms var(--ease-spring);
 }
 
 /* 6. Text Changes, Month Directional Slide, Badges & Icon Morphs */
@@ -2352,7 +2472,20 @@ details[open] > :not(summary) {
   animation: bannerEnter 230ms var(--ease-smooth-out) backwards;
 }
 .payment-preview {
-  transition: background-color 200ms var(--ease-smooth-out), border-color 200ms var(--ease-smooth-out), color 200ms var(--ease-smooth-out);
+  box-shadow: inset 3.5px 0 0 var(--primary);
+  transition: background-color 200ms var(--ease-smooth-out), border-color 200ms var(--ease-smooth-out), color 200ms var(--ease-smooth-out), box-shadow 200ms var(--ease-smooth-out);
+}
+.payment-preview.warning {
+  box-shadow: inset 3.5px 0 0 var(--amber);
+}
+.error-panel {
+  border-inline-start: 3px solid var(--brand);
+}
+.restock-applied-note {
+  border-inline-start: 3px solid var(--primary);
+}
+.dialog-panel[open] .dialog-head h3 {
+  animation: textSwapUp 210ms var(--ease-smooth-out) 30ms backwards;
 }
 .line {
   animation: lineEnter 220ms var(--ease-smooth-out) backwards;
@@ -2386,26 +2519,30 @@ details[open] > :not(summary) {
 .table-wrap tbody tr:nth-child(8) { animation-delay: 154ms; }
 
 /* 8. Warm-Parchment SVG Charts & Rankings Choreography */
-.dashboard-chart[open] .chart-column {
+.dashboard-chart[open] .chart-column,
+.analytics-stage .chart-column {
   transform-box: fill-box;
   transform-origin: center bottom;
   animation: chartBarGrow 420ms var(--ease-smooth-out) calc(var(--i, 0) * 35ms) backwards;
 }
-.dashboard-chart[open] .chart-column.chart-negative {
+.dashboard-chart[open] .chart-column.chart-negative,
+.analytics-stage .chart-column.chart-negative {
   transform-origin: center top;
 }
-.dashboard-chart[open] .chart-line {
+.dashboard-chart[open] .chart-line,
+.analytics-stage .chart-line {
   stroke-dasharray: 1.02;
   stroke-dashoffset: 0;
   animation: chartLineDraw 560ms var(--ease-smooth-out) calc(var(--s, 0) * 90ms) backwards;
 }
-.dashboard-chart[open] .chart-dot {
+.dashboard-chart[open] .chart-dot,
+.analytics-stage .chart-dot {
   transform-box: fill-box;
   transform-origin: center;
   animation: chartDotPop 280ms var(--ease-bounce) calc(120ms + var(--i, 0) * 35ms) backwards;
 }
 .chart-dot {
-  transition: r 160ms var(--ease-smooth-out), stroke-width 160ms var(--ease-smooth-out);
+  transition: r 160ms var(--ease-smooth-out), stroke-width 160ms var(--ease-smooth-out), opacity 170ms var(--ease-smooth-out);
 }
 .chart-point-detail-inner {
   animation: textSwapMicro 170ms var(--ease-smooth-out) backwards;
@@ -2443,6 +2580,8 @@ input[type="checkbox"]:checked {
 .quick-search-trigger,
 .theme-toggle,
 .view-tabs button,
+.analytics-nav-item,
+.analytics-group-switch button,
 .target-days-pills button {
   transition:
     background-color 160ms var(--ease-smooth-out),
@@ -2451,13 +2590,652 @@ input[type="checkbox"]:checked {
     transform 160ms var(--ease-smooth-out),
     box-shadow 180ms var(--ease-smooth-out);
 }
+
+/* 10. Detailed Micro-Interactions, Brand Craft & Attention-to-Detail Layer */
+
+/* Auth Brand Panel Ambient Botanical Depth & Seal Hover Sway */
+.shell-brand-panel {
+  position: relative;
+  overflow: hidden;
+}
+.shell-brand-panel::before {
+  content: "";
+  position: absolute;
+  inset: -30% -25%;
+  background: radial-gradient(circle at 28% 24%, rgb(240 207 139 / 0.14) 0%, transparent 48%), radial-gradient(circle at 78% 82%, rgb(137 207 168 / 0.12) 0%, transparent 52%);
+  pointer-events: none;
+  animation: ambientPanelDrift 11s ease-in-out infinite;
+}
+.shell-brand-panel::after {
+  content: "";
+  position: absolute;
+  right: -46px;
+  bottom: -46px;
+  width: 170px;
+  height: 170px;
+  border-radius: 50%;
+  border: 1px solid rgb(240 207 139 / 0.14);
+  box-shadow: 0 0 0 22px rgb(244 239 228 / 0.025);
+  pointer-events: none;
+  animation: ambientRingBreath 8.5s ease-in-out infinite;
+}
+.shell-brand-panel > * {
+  position: relative;
+  z-index: 1;
+}
+.brand-mark,
+.topbar-brand {
+  transition: transform 240ms var(--ease-bounce-return), box-shadow 220ms var(--ease-smooth-out), border-color 180ms ease;
+}
+.brand-mark svg,
+.topbar-brand svg {
+  transition: transform 240ms var(--ease-spring);
+}
+
+/* KPI Bento Cards: Semantic Top Hairline, Editorial Hero Sheen & Breakdown Cascade */
+.dashboard-summary .metric {
+  position: relative;
+  overflow: clip;
+  transition: border-color 180ms ease, transform 200ms var(--ease-smooth-out), box-shadow 220ms var(--ease-smooth-out);
+}
+.dashboard-summary .metric::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  height: 2px;
+  border-radius: 0 0 999px 999px;
+  background: var(--line-strong);
+  opacity: 0;
+  transform: scaleX(0.25);
+  transition: opacity 200ms var(--ease-smooth-out), transform 240ms var(--ease-smooth-out);
+  pointer-events: none;
+}
+.dashboard-summary .metric.featured::before {
+  background: var(--primary);
+}
+.dashboard-summary .metric.tone-amber::before {
+  background: var(--amber);
+}
+.dashboard-summary .metric.tone-red::before {
+  background: var(--brand);
+}
+.dashboard-summary .metric:has(.metric-breakdown[open])::before {
+  opacity: 0.85;
+  transform: scaleX(1);
+}
+.dashboard-summary .metric.featured::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: linear-gradient(112deg, transparent 32%, rgb(240 207 139 / 0.18) 50%, transparent 68%);
+  transform: translateX(-125%);
+  animation: editorialSheen 1050ms var(--ease-smooth-out) 260ms backwards;
+  pointer-events: none;
+}
+[data-theme="dark"] .dashboard-summary .metric.featured::after {
+  background: linear-gradient(112deg, transparent 32%, rgb(137 207 168 / 0.11) 50%, transparent 68%);
+}
+.metric-breakdown > summary .metric-head svg {
+  transition: transform 240ms var(--ease-spring), color 160ms ease;
+}
+.metric-breakdown[open] .metric-detail,
+.metric-breakdown[open] .outstanding-list li {
+  animation: rowEnter 210ms var(--ease-smooth-out) calc(var(--i, 0) * 28ms) backwards;
+}
+.metric-delta.tone-positive {
+  animation: deltaRise 240ms var(--ease-smooth-out) backwards;
+}
+.metric-delta.tone-negative {
+  animation: deltaDrop 240ms var(--ease-smooth-out) backwards;
+}
+.ledger-totals > .metric:nth-child(-n+9) {
+  animation: panelRise 220ms var(--ease-smooth-out) backwards;
+}
+.ledger-totals > .metric:nth-child(2) { animation-delay: 24ms; }
+.ledger-totals > .metric:nth-child(3) { animation-delay: 48ms; }
+.ledger-totals > .metric:nth-child(4) { animation-delay: 72ms; }
+.ledger-totals > .metric:nth-child(5) { animation-delay: 96ms; }
+.ledger-totals > .metric:nth-child(6) { animation-delay: 120ms; }
+.ledger-totals > .metric:nth-child(7) { animation-delay: 144ms; }
+.ledger-totals > .metric:nth-child(8) { animation-delay: 168ms; }
+.ledger-totals > .metric:nth-child(9) { animation-delay: 192ms; }
+
+/* Master-Detail Analytics Explorer: Gliding Rail, Mobile Capsule & Directional Stage */
+.analytics-tablist {
+  position: relative;
+}
+.analytics-nav-item {
+  position: relative;
+  z-index: 1;
+}
+.analytics-nav-item:active:not(:disabled) {
+  transform: scale(0.985);
+}
+.analytics-nav-title {
+  transition: transform 180ms var(--ease-smooth-out);
+}
+.analytics-nav-badge {
+  transition: color 160ms ease, opacity 160ms ease, transform 180ms var(--ease-smooth-out);
+}
+.analytics-sliding-pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: 9px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: 0 1px 2px rgb(25 36 30 / 0.06), 0 4px 12px rgb(25 36 30 / 0.04);
+  transition:
+    transform var(--duration-fast) var(--ease-smooth-out),
+    width var(--duration-fast) var(--ease-smooth-out),
+    height var(--duration-fast) var(--ease-smooth-out);
+  will-change: transform, width, height;
+}
+.analytics-sliding-pill[data-snap="true"] {
+  transition: none;
+}
+.analytics-sliding-pill::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 7px;
+  bottom: 7px;
+  width: 2.5px;
+  border-radius: 999px;
+  background: var(--primary);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--primary) 35%, transparent);
+}
+[data-theme="dark"] .analytics-sliding-pill {
+  background: var(--primary-soft);
+  border-color: color-mix(in srgb, var(--primary) 30%, var(--line));
+  box-shadow: none;
+}
+.analytics-tablist[data-indicator="ready"] .analytics-nav-item.active,
+.analytics-tablist[data-indicator="ready"] .analytics-nav-item.active:hover:not(:disabled),
+[data-theme="dark"] .analytics-tablist[data-indicator="ready"] .analytics-nav-item.active,
+[data-theme="dark"] .analytics-tablist[data-indicator="ready"] .analytics-nav-item.active:hover:not(:disabled) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.analytics-stage-inner[data-dir="forward"] {
+  animation: analyticsStageForward 230ms var(--ease-smooth-out) backwards;
+}
+.analytics-stage-inner[data-dir="backward"] {
+  animation: analyticsStageBackward 230ms var(--ease-smooth-out) backwards;
+}
+
+/* Unified Stock Watch Panel: Aged Valuation & Attention Queue Cascade */
+.dashboard-stock-watch {
+  position: relative;
+  overflow: clip;
+  overflow-clip-margin: 4px;
+}
+.dashboard-stock-watch.has-attention::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--amber) 68%, transparent) 30%, var(--amber) 50%, color-mix(in srgb, var(--amber) 68%, transparent) 70%, transparent 100%);
+  opacity: 0.72;
+  pointer-events: none;
+}
+.dashboard-aged-stock[open] .aged-stock-valuation-item {
+  animation: panelRise 240ms var(--ease-smooth-out) backwards;
+}
+.dashboard-aged-stock[open] .aged-stock-valuation-item:nth-child(2) {
+  animation-delay: 50ms;
+}
+.dashboard-aged-stock[open] .aged-stock-valuation-item:nth-child(3) {
+  animation-delay: 100ms;
+}
+.aged-stock-group {
+  animation: rowEnter 200ms var(--ease-smooth-out) calc(var(--i, 0) * 30ms) backwards;
+}
+.dashboard-stock-queues[open] .attention-group {
+  animation: panelRise 240ms var(--ease-smooth-out) calc(var(--i, 0) * 55ms) backwards;
+}
+.dashboard-stock-queues[open] .attention-group li {
+  animation: rowEnter 190ms var(--ease-smooth-out) calc(50ms + var(--i, 0) * 28ms) backwards;
+}
+
+/* Interactive SVG Charts: Spotlight Dimming, Gliding Crosshair, Area Wash & Dot Halo */
+.chart-grid-row {
+  animation: fadeInSimple 260ms var(--ease-smooth-out) calc(var(--g, 0) * 35ms) backwards;
+}
+.chart-legend li i {
+  transition: transform 180ms var(--ease-spring);
+}
+.chart-active-band {
+  fill: var(--primary-soft);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms var(--ease-smooth-out);
+}
+.chart-active-band[data-glide="true"] {
+  transition: transform 200ms var(--ease-smooth-out), opacity 150ms var(--ease-smooth-out);
+}
+.chart-active-band[data-visible="true"] {
+  opacity: 0.5;
+}
+.chart-crosshair {
+  stroke: var(--primary);
+  stroke-width: 1.25;
+  stroke-dasharray: 3 3;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms var(--ease-smooth-out);
+}
+.chart-crosshair[data-glide="true"] {
+  transition: transform 200ms var(--ease-smooth-out), opacity 150ms var(--ease-smooth-out);
+}
+.chart-crosshair[data-visible="true"] {
+  opacity: 0.42;
+}
+.chart-area {
+  stroke: none;
+  pointer-events: none;
+}
+.dashboard-chart[open] .chart-area,
+.analytics-stage .chart-area {
+  animation: chartAreaReveal 580ms var(--ease-smooth-out) calc(70ms + var(--s, 0) * 90ms) backwards;
+}
+.chart-column {
+  transition: opacity 170ms var(--ease-smooth-out), filter 180ms var(--ease-smooth-out);
+}
+.chart-month {
+  transition: fill 150ms ease;
+}
+.chart-series-layer[data-has-active="true"] .chart-point:not([aria-pressed="true"]) .chart-column,
+.chart-series-layer[data-has-active="true"] .chart-point:not([aria-pressed="true"]) .chart-dot {
+  opacity: 0.48;
+}
+.chart-point[aria-pressed="true"] .chart-column {
+  filter: drop-shadow(0 3px 6px rgb(23 80 59 / 0.22));
+}
+[data-theme="dark"] .chart-point[aria-pressed="true"] .chart-column {
+  filter: drop-shadow(0 3px 8px rgb(0 0 0 / 0.45));
+}
+.chart-point[aria-pressed="true"] .chart-month {
+  fill: var(--ink);
+  font-weight: 600;
+}
+.chart-dot-halo {
+  fill: currentColor;
+  stroke: none;
+  opacity: 0.22;
+  pointer-events: none;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: chartHaloPulse 1.8s ease-in-out infinite;
+}
+.chart-point-detail-inner[data-dir="next"] {
+  animation: chartDetailNext 180ms var(--ease-smooth-out) backwards;
+}
+.chart-point-detail-inner[data-dir="prev"] {
+  animation: chartDetailPrev 180ms var(--ease-smooth-out) backwards;
+}
+.chart-point-detail-inner dl > div {
+  animation: textSwapMicro 180ms var(--ease-smooth-out) calc(var(--i, 0) * 32ms) backwards;
+}
+
+/* Ranking Spotlight, Top-3 Accents & Gloss Sweep */
+.dashboard-ranking li {
+  padding: 5px 8px;
+  margin-inline: -8px;
+  border-radius: var(--control-radius);
+  transition: background-color 160ms var(--ease-smooth-out), opacity 180ms var(--ease-smooth-out);
+}
+.dashboard-ranking li[data-rank="1"] .ranking-position {
+  color: var(--primary);
+  font-weight: 700;
+}
+.dashboard-ranking li[data-rank="2"] .ranking-position,
+.dashboard-ranking li[data-rank="3"] .ranking-position {
+  color: var(--ink);
+}
+.ranking-position {
+  transition: transform 170ms var(--ease-smooth-out), color 160ms ease;
+}
+.ranking-track b {
+  overflow: hidden;
+}
+.ranking-track b::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 20%, rgb(255 255 255 / 0.34) 50%, transparent 80%);
+  transform: translateX(-130%);
+  pointer-events: none;
+}
+
+/* Mulai Dispatch Desk & Editorial Accent Cards: Single Drawn Top Botanical Rule */
+.active-pharmacy,
+.stock-limit,
+.pharmacy-statement,
+.onboarding-card,
+.welcome-access-card,
+.business-profile-card {
+  position: relative;
+  overflow: clip;
+  border-top: 1px solid var(--line);
+}
+.active-pharmacy::after,
+.stock-limit::after,
+.pharmacy-statement::after,
+.onboarding-card::after,
+.welcome-access-card::after,
+.business-profile-card::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--primary) 0%, color-mix(in srgb, var(--sidebar-active-ink) 45%, var(--primary)) 100%);
+  transform-origin: left center;
+  animation: ruleDrawFull 440ms var(--ease-smooth-out) 50ms backwards;
+  pointer-events: none;
+}
+.recent-pharmacies button {
+  animation: badgePop 210ms var(--ease-smooth-out) calc(var(--i, 0) * 28ms) backwards;
+}
+.sku-pill {
+  transition: transform 170ms var(--ease-smooth-out), border-color 160ms ease, background-color 160ms ease;
+}
+.sku-pill.low::before {
+  content: "";
+  width: 5.5px;
+  height: 5.5px;
+  border-radius: 50%;
+  background: var(--amber);
+  flex: 0 0 auto;
+  animation: dotPulseAmber 2.4s ease-in-out infinite;
+}
+.daily-actions[data-ready="true"] > button {
+  animation: dailyActionWake 360ms var(--ease-smooth-out) calc(var(--i, 0) * 55ms) backwards;
+}
+.daily-actions[data-ready="true"] .daily-action-icon {
+  animation: dailyIconWake 320ms var(--ease-spring) calc(var(--i, 0) * 55ms) backwards;
+}
+.daily-action-icon svg {
+  transition: transform 200ms var(--ease-spring);
+}
+.daily-secondary-chip {
+  animation: badgePop 220ms var(--ease-smooth-out) calc(var(--i, 0) * 32ms) backwards;
+}
+.daily-secondary-chip svg {
+  transition: transform 200ms var(--ease-spring);
+}
+
+/* Save Confirmation Handcrafted Checkmark Seal, Copy Feedback & Toast Countdown */
+.save-confirmation-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.save-check-badge {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: var(--primary-soft);
+  color: var(--primary);
+  flex: 0 0 auto;
+  animation: badgePop 240ms var(--ease-bounce) backwards;
+}
+.save-check-badge::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--primary) 45%, transparent);
+  opacity: 0;
+  animation: checkHaloBurst 620ms var(--ease-smooth-out) 220ms backwards;
+  pointer-events: none;
+}
+.save-check-badge svg {
+  width: 15px;
+  height: 15px;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.save-check-badge circle {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  stroke-opacity: 0.32;
+  animation: checkRingDraw 340ms var(--ease-smooth-out) 60ms backwards;
+}
+.save-check-badge path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: checkMarkDraw 280ms var(--ease-smooth-out) 190ms backwards;
+}
+.save-pending-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--amber);
+  flex: 0 0 auto;
+  animation: dotPulseAmber 2s ease-in-out infinite;
+}
+.receipt-products li {
+  animation: rowEnter 190ms var(--ease-smooth-out) calc(60ms + var(--i, 0) * 26ms) backwards;
+}
+.receipt-quick-actions > * {
+  animation: badgePop 200ms var(--ease-smooth-out) backwards;
+}
+.receipt-quick-actions > :nth-child(2) { animation-delay: 35ms; }
+.receipt-quick-actions > :nth-child(3) { animation-delay: 70ms; }
+.receipt-quick-actions > :nth-child(4) { animation-delay: 105ms; }
+
+.copy-feedback-btn[data-copied="true"],
+.copy-feedback-btn[data-copied="true"]:hover:not(:disabled) {
+  background: var(--primary-soft);
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--line));
+  color: var(--primary);
+  animation: copiedPop 340ms var(--ease-smooth-out);
+}
+.toast {
+  overflow: hidden;
+}
+.toast::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2.5px;
+  background: color-mix(in srgb, var(--sidebar-active-ink) 78%, var(--primary));
+  transform-origin: left center;
+  animation: toastProgress 3500ms linear forwards;
+  pointer-events: none;
+}
+
+/* Tactile Form Steppers, Currency Input Focus & Bayar Lunas Confirmation */
+.stepper-btn {
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 120ms var(--ease-out);
+}
+.stepper-btn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+.quantity-control[data-step="up-a"] input {
+  animation: stepTickUpA 170ms var(--ease-smooth-out);
+}
+.quantity-control[data-step="up-b"] input {
+  animation: stepTickUpB 170ms var(--ease-smooth-out);
+}
+.quantity-control[data-step="down-a"] input {
+  animation: stepTickDownA 170ms var(--ease-smooth-out);
+}
+.quantity-control[data-step="down-b"] input {
+  animation: stepTickDownB 170ms var(--ease-smooth-out);
+}
+.currency-input-wrap {
+  transition: border-color 160ms var(--ease-smooth-out), box-shadow 180ms var(--ease-smooth-out), background-color 160ms ease;
+}
+.currency-prefix {
+  display: inline-block;
+  transition: color 160ms var(--ease-smooth-out), transform 180ms var(--ease-spring);
+}
+.currency-input-wrap:focus-within {
+  box-shadow: 0 0 0 3.5px color-mix(in srgb, var(--primary) 16%, transparent);
+}
+.currency-input-wrap:focus-within .currency-prefix {
+  color: var(--primary);
+  transform: scale(1.06);
+}
+.currency-input-wrap[data-flash="a"] {
+  animation: lunasFlashA 460ms var(--ease-smooth-out);
+}
+.currency-input-wrap[data-flash="b"] {
+  animation: lunasFlashB 460ms var(--ease-smooth-out);
+}
+.line {
+  border-radius: var(--control-radius);
+  animation: lineEnter 220ms var(--ease-smooth-out) backwards, lineFlash 520ms var(--ease-smooth-out) backwards;
+}
+.lookup-option[data-highlighted] {
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+
+/* QuickSearch Spotlight Accent Rail, Keycap Tactility & PharmacyDetail Choreography */
+.quick-search-kbd {
+  box-shadow: 0 1px 0 var(--line-strong);
+  transition: transform 130ms var(--ease-out), box-shadow 130ms var(--ease-out), border-color 150ms ease;
+}
+.quick-search-trigger svg {
+  transition: transform 190ms var(--ease-spring), color 150ms ease;
+}
+.quick-search-trigger:active:not(:disabled) .quick-search-kbd {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+.quick-search-icon {
+  transition: color 160ms ease, transform 200ms var(--ease-spring);
+}
+.quick-search-head:focus-within .quick-search-icon {
+  color: var(--primary);
+  transform: scale(1.06) rotate(-6deg);
+}
+.quick-search-item {
+  position: relative;
+  transition: background-color 110ms ease, border-color 110ms ease;
+}
+.quick-search-item::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 9px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--primary);
+  opacity: 0;
+  transform: scaleY(0.35);
+  transition: opacity 110ms var(--ease-smooth-out), transform 130ms var(--ease-smooth-out);
+  pointer-events: none;
+}
+.quick-search-item.active::before {
+  opacity: 1;
+  transform: scaleY(1);
+}
+.quick-search-results-stage .quick-search-item {
+  animation: rowEnter 150ms var(--ease-smooth-out) calc(var(--i, 0) * 20ms) backwards;
+}
+
+.pharmacy-detail > .pharmacy-detail-head {
+  animation: panelRise 220ms var(--ease-smooth-out) backwards;
+}
+.pharmacy-detail > .ledger-totals {
+  animation: panelRise 220ms var(--ease-smooth-out) 35ms backwards;
+}
+.pharmacy-detail > .pharmacy-health-strip {
+  animation: panelRise 230ms var(--ease-smooth-out) 70ms backwards;
+}
+.pharmacy-health-stats > div {
+  animation: textSwapMicro 200ms var(--ease-smooth-out) backwards;
+}
+.pharmacy-health-stats > div:nth-child(2) { animation-delay: 45ms; }
+.pharmacy-health-stats > div:nth-child(3) { animation-delay: 90ms; }
+.pharmacy-health-reasons .health-reason-chip {
+  animation: badgePop 200ms var(--ease-smooth-out) calc(80ms + var(--i, 0) * 30ms) backwards;
+}
+.pharmacy-detail .workspace-actions button {
+  animation: badgePop 210ms var(--ease-smooth-out) calc(75ms + var(--i, 0) * 28ms) backwards;
+}
+
+/* Living Status Pulses & Semantic Icon Micro-Motion Defaults */
+.stock-status.low::before {
+  animation: dotPulseAmber 2.6s ease-in-out infinite;
+}
+.health-pill.tier-slow::before {
+  animation: dotPulseBrand 2.6s ease-in-out infinite;
+}
+.aging-badge.urgent {
+  animation: badgePop 220ms var(--ease-smooth-out) backwards, urgentRingBreath 2.8s ease-in-out 400ms infinite;
+}
+.sidebar nav button.active::before {
+  box-shadow: 0 0 10px color-mix(in srgb, var(--sidebar-active-ink) 45%, transparent);
+}
+.month-clear-btn {
+  animation: badgePop 180ms var(--ease-smooth-out) backwards;
+}
+.month-stepper-btn svg,
+.dialog-close-btn svg,
+.quick-search-clear svg,
+.lookup-clear svg,
+.line-remove-btn svg,
+.crud-toolbar > button svg,
+.line-box > button svg,
+.edit-action-btn svg,
+.delete-action-btn svg,
+.restock-suggest-btn svg,
+.theme-toggle svg,
+.sign-out svg,
+.wa-button svg,
+.wa-button-primary svg,
+.inline-contact-link svg {
+  transition: transform 200ms var(--ease-spring), color 150ms ease;
+}
+.table-wrap tbody td {
+  transition: background-color 120ms ease, box-shadow 140ms ease;
+}
+
 @media (hover: hover) and (pointer: fine) {
   .dashboard-summary .metric:hover {
     transform: translateY(-2px);
     box-shadow: 0 4px 12px rgb(25 36 30 / 0.08), 0 10px 24px rgb(25 36 30 / 0.04);
   }
+  .dashboard-summary .metric:hover::before {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+  .dashboard-summary .metric:hover .metric-head svg {
+    color: var(--ink);
+  }
   [data-theme="dark"] .dashboard-summary .metric:hover {
     box-shadow: 0 6px 20px rgb(0 0 0 / 0.42), inset 0 1px 0 rgb(255 255 255 / 0.07);
+  }
+  .brand-block:hover .brand-mark,
+  .topbar-title:hover .topbar-brand {
+    transform: scale(1.04);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--sidebar-active-ink) 20%, transparent);
+  }
+  .brand-block:hover .brand-mark svg,
+  .topbar-title:hover .topbar-brand svg {
+    transform: rotate(-8deg) scale(1.06);
   }
   .daily-secondary-chip:hover:not(:disabled),
   .recent-pharmacies button:hover:not(:disabled),
@@ -2465,8 +3243,235 @@ input[type="checkbox"]:checked {
   .theme-toggle:hover:not(:disabled) {
     transform: translateY(-1px);
   }
+  .sku-pill:hover {
+    transform: translateY(-1.5px);
+    border-color: color-mix(in srgb, var(--primary) 42%, var(--line));
+  }
+  .sku-pill.low:hover {
+    border-color: color-mix(in srgb, var(--amber) 55%, var(--line));
+  }
   .attention-group li button:hover:not(:disabled) {
     transform: translateX(2px);
+  }
+  .analytics-nav-item:not(.active):hover:not(:disabled) .analytics-nav-title {
+    transform: translateX(2px);
+  }
+  .analytics-nav-item:hover:not(:disabled) .analytics-nav-badge {
+    color: var(--ink);
+  }
+  .chart-legend li:hover i {
+    transform: scale(1.22);
+  }
+  .dashboard-ranking:hover li:not(:hover) {
+    opacity: 0.68;
+  }
+  .dashboard-ranking li:hover {
+    background: color-mix(in srgb, var(--surface-soft) 72%, transparent);
+  }
+  .dashboard-ranking li:hover .ranking-position {
+    transform: translateX(1.5px);
+    color: var(--primary);
+  }
+  .dashboard-ranking li:hover .ranking-track b::after {
+    animation: rankBarGloss 540ms var(--ease-smooth-out);
+  }
+  .daily-actions > button:enabled:hover .daily-action-icon {
+    transform: scale(1.08);
+  }
+  .daily-actions > button[data-action="delivery"]:enabled:hover .daily-action-icon {
+    box-shadow: 0 4px 12px color-mix(in srgb, var(--chart-secondary) 24%, transparent);
+  }
+  .daily-actions > button[data-action="sales"]:enabled:hover .daily-action-icon {
+    box-shadow: 0 4px 12px color-mix(in srgb, var(--primary) 24%, transparent);
+  }
+  .daily-actions > button[data-action="payment"]:enabled:hover .daily-action-icon {
+    box-shadow: 0 4px 12px color-mix(in srgb, var(--amber) 24%, transparent);
+  }
+  .daily-actions > button[data-action="delivery"]:enabled:hover .daily-action-icon svg {
+    transform: translateX(2.5px);
+  }
+  .daily-actions > button[data-action="sales"]:enabled:hover .daily-action-icon svg {
+    transform: scale(1.08) rotate(-8deg);
+  }
+  .daily-actions > button[data-action="payment"]:enabled:hover .daily-action-icon svg {
+    transform: translateY(-1.5px) rotate(-6deg);
+  }
+  .daily-actions > button:enabled:hover > svg:last-child {
+    transform: translateX(4px);
+    color: var(--primary);
+  }
+  .daily-secondary-chip[data-action="return"]:hover:not(:disabled) svg {
+    transform: rotate(-28deg);
+  }
+  .daily-secondary-chip:not([data-action="return"]):hover:not(:disabled) svg {
+    transform: scale(1.1);
+  }
+  .sidebar nav button:hover:not(:disabled) svg {
+    transform: scale(1.07);
+  }
+  .sidebar nav button[data-tab="Deliveries"]:hover:not(:disabled) svg {
+    transform: translateX(2.5px);
+  }
+  .sidebar nav button[data-tab="Start"]:hover:not(:disabled) svg {
+    transform: translateY(-1.5px) scale(1.06);
+  }
+  .sidebar nav button[data-tab="Returns"]:hover:not(:disabled) svg {
+    transform: rotate(-26deg);
+  }
+  .sidebar nav button[data-tab="Audit"]:hover:not(:disabled) svg {
+    transform: rotate(-22deg);
+  }
+  .sidebar nav button[data-tab="Sales"]:hover:not(:disabled) svg {
+    transform: scale(1.08) rotate(-10deg);
+  }
+  .sidebar nav button[data-tab="Payments"]:hover:not(:disabled) svg,
+  .sidebar nav button[data-tab="Collections"]:hover:not(:disabled) svg {
+    transform: translateY(-1.5px) scale(1.05);
+  }
+  .sidebar nav button[data-tab="Movements"]:hover:not(:disabled) svg {
+    transform: scaleX(1.1);
+  }
+  .sidebar nav button[data-tab="Controls"]:hover:not(:disabled) svg {
+    transform: scale(1.1);
+  }
+  .crud-toolbar > button:hover:not(:disabled) svg,
+  .line-box > button:hover:not(:disabled) svg {
+    transform: rotate(90deg);
+  }
+  .dialog-close-btn:hover:not(:disabled) svg,
+  .quick-search-clear:hover:not(:disabled) svg,
+  .lookup-clear:hover:not(:disabled) svg,
+  .line-remove-btn:hover:not(:disabled) svg {
+    transform: rotate(90deg);
+  }
+  .edit-action-btn:hover:not(:disabled) svg {
+    transform: rotate(-14deg) translateY(-1px);
+  }
+  .delete-action-btn:hover:not(:disabled) svg {
+    animation: iconDangerWiggle 320ms var(--ease-in-out);
+  }
+  .restock-suggest-btn:hover:not(:disabled) svg {
+    transform: scale(1.16) rotate(14deg);
+  }
+  .theme-toggle[data-theme-mode="dark"]:hover:not(:disabled) svg {
+    transform: rotate(24deg) scale(1.08);
+  }
+  .theme-toggle[data-theme-mode="light"]:hover:not(:disabled) svg {
+    transform: rotate(-16deg) scale(1.08);
+  }
+  .quick-search-trigger:hover:not(:disabled) svg {
+    transform: scale(1.1) rotate(-8deg);
+    color: var(--primary);
+  }
+  .quick-search-trigger:hover:not(:disabled) .quick-search-kbd {
+    transform: translateY(-0.5px);
+    border-color: var(--line-strong);
+  }
+  .month-stepper-btn[data-step-dir="prev"]:hover:not(:disabled) svg {
+    transform: translateX(-2px);
+  }
+  .month-stepper-btn[data-step-dir="next"]:hover:not(:disabled) svg {
+    transform: translateX(2px);
+  }
+  .sign-out:hover:not(:disabled) svg {
+    transform: translateX(2.5px);
+  }
+  .wa-button:hover svg,
+  .wa-button-primary:hover svg,
+  .inline-contact-link:hover svg {
+    transform: scale(1.12) translateY(-1px);
+  }
+  .crud-toolbar > button:hover:not(:disabled),
+  .form-actions button[type="submit"]:hover:not(:disabled),
+  .auth-actions > button[value="signin"]:hover:not(:disabled),
+  .confirm-dialog-actions button:not(.secondary):hover:not(:disabled) {
+    box-shadow: 0 3px 10px color-mix(in srgb, var(--primary) 24%, transparent);
+  }
+  .crud-toolbar > button:active:not(:disabled),
+  .form-actions button[type="submit"]:active:not(:disabled),
+  .auth-actions > button[value="signin"]:active:not(:disabled),
+  .confirm-dialog-actions button:not(.secondary):active:not(:disabled) {
+    box-shadow: none;
+  }
+  .lookup-option[data-highlighted] {
+    transform: translateX(2px);
+  }
+  .table-wrap:not(.mobile-cards) tbody tr:hover td:first-child:not(.empty),
+  .table-wrap tbody tr:focus-within td:first-child:not(.empty) {
+    box-shadow: inset 3px 0 0 var(--primary);
+  }
+}
+@media (min-width: 601px) and (hover: hover) and (pointer: fine) {
+  .table-wrap tbody tr:hover td:first-child:not(.empty) {
+    box-shadow: inset 3px 0 0 var(--primary);
+  }
+  .table-wrap tbody tr .row-actions {
+    opacity: 0.84;
+    transition: opacity 150ms ease;
+  }
+  .table-wrap tbody tr:is(:hover, :focus-within) .row-actions {
+    opacity: 1;
+  }
+}
+
+/* Tablet / Mobile Analytics Sliding Pill & Group Switch Capsule Overrides */
+@media (max-width: 820px) {
+  .analytics-group-switch[data-active-group] {
+    position: relative;
+  }
+  .analytics-group-switch[data-active-group]::before {
+    content: "";
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    left: 4px;
+    width: calc(50% - 6px);
+    border-radius: 8px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    box-shadow: 0 1px 2px rgb(25 36 30 / 0.06);
+    transition: transform var(--duration-fast) var(--ease-smooth-out), background-color 180ms ease, border-color 180ms ease;
+    pointer-events: none;
+    z-index: 0;
+  }
+  [data-theme="dark"] .analytics-group-switch[data-active-group]::before {
+    background: var(--primary-soft);
+    border-color: color-mix(in srgb, var(--primary) 34%, var(--line));
+    box-shadow: none;
+  }
+  .analytics-group-switch[data-active-group="month"]::before {
+    transform: translateX(calc(100% + 4px));
+  }
+  .analytics-group-switch[data-active-group] button {
+    position: relative;
+    z-index: 1;
+  }
+  .analytics-group-switch[data-active-group] button[aria-pressed="true"],
+  .analytics-group-switch[data-active-group] button[aria-pressed="true"]:hover:not(:disabled),
+  [data-theme="dark"] .analytics-group-switch[data-active-group] button[aria-pressed="true"],
+  [data-theme="dark"] .analytics-group-switch[data-active-group] button[aria-pressed="true"]:hover:not(:disabled) {
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+  }
+  .analytics-tablist[data-indicator="ready"] .analytics-nav-item:not(.active) {
+    background: transparent;
+  }
+  .analytics-sliding-pill {
+    border-radius: 999px;
+    background: var(--primary-soft);
+    border-color: color-mix(in srgb, var(--primary) 42%, var(--line));
+    box-shadow: none;
+  }
+  .analytics-sliding-pill::before {
+    display: none;
+  }
+}
+@media (max-width: 820px) and (hover: hover) and (pointer: fine) {
+  .analytics-tablist[data-indicator="ready"] .analytics-nav-item:not(.active):hover:not(:disabled) {
+    background: color-mix(in srgb, var(--surface) 58%, transparent);
+    color: var(--ink);
+    border-color: var(--line-strong);
   }
 }
 
@@ -2664,6 +3669,131 @@ input[type="checkbox"]:checked {
   55% { transform: scale(1.14); }
   100% { transform: scale(1); }
 }
+@keyframes ambientPanelDrift {
+  0%, 100% { transform: translate(0, 0) scale(1); opacity: 0.78; }
+  50% { transform: translate(14px, -10px) scale(1.05); opacity: 1; }
+}
+@keyframes ambientRingBreath {
+  0%, 100% { transform: scale(0.96); opacity: 0.65; }
+  50% { transform: scale(1.04); opacity: 1; }
+}
+@keyframes editorialSheen {
+  0% { opacity: 0; transform: translateX(-125%); }
+  18% { opacity: 1; }
+  82% { opacity: 1; }
+  100% { opacity: 0; transform: translateX(125%); }
+}
+@keyframes deltaRise {
+  from { opacity: 0; transform: translateY(4px) scale(0.94); filter: blur(1px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+@keyframes deltaDrop {
+  from { opacity: 0; transform: translateY(-4px) scale(0.94); filter: blur(1px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+@keyframes analyticsStageForward {
+  from { opacity: 0; transform: translateY(8px); filter: blur(var(--blur-small)); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+@keyframes analyticsStageBackward {
+  from { opacity: 0; transform: translateY(-8px); filter: blur(var(--blur-small)); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+@keyframes chartAreaReveal {
+  from { clip-path: inset(0 100% 0 0); opacity: 0.2; }
+  to { clip-path: inset(0 0 0 0); opacity: 1; }
+}
+@keyframes chartHaloPulse {
+  0%, 100% { transform: scale(0.86); opacity: 0.28; }
+  50% { transform: scale(1.18); opacity: 0.1; }
+}
+@keyframes chartDetailNext {
+  from { opacity: 0; transform: translateX(8px); filter: blur(1.5px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+@keyframes chartDetailPrev {
+  from { opacity: 0; transform: translateX(-8px); filter: blur(1.5px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+@keyframes rankBarGloss {
+  from { transform: translateX(-130%); }
+  to { transform: translateX(130%); }
+}
+@keyframes ruleDrawFull {
+  from { opacity: 0.2; transform: scaleX(0); }
+  to { opacity: 1; transform: scaleX(1); }
+}
+@keyframes dailyActionWake {
+  0% { background-color: transparent; }
+  32% { background-color: color-mix(in srgb, var(--primary-soft) 58%, var(--surface)); }
+  100% { background-color: transparent; }
+}
+@keyframes dailyIconWake {
+  0%, 100% { transform: scale(1); }
+  40% { transform: scale(1.08); }
+}
+@keyframes copiedPop {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 34%, transparent); }
+  100% { box-shadow: 0 0 0 7px transparent; }
+}
+@keyframes checkRingDraw {
+  from { stroke-dashoffset: 1; opacity: 0; }
+  to { stroke-dashoffset: 0; opacity: 1; }
+}
+@keyframes checkMarkDraw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes checkHaloBurst {
+  0% { opacity: 0.65; transform: scale(0.85); }
+  100% { opacity: 0; transform: scale(1.55); }
+}
+@keyframes toastProgress {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+@keyframes stepTickUpA {
+  0% { transform: translateY(-1.5px); color: var(--primary); border-color: color-mix(in srgb, var(--primary) 55%, var(--line)); }
+  100% { transform: none; }
+}
+@keyframes stepTickUpB {
+  0% { transform: translateY(-1.5px); color: var(--primary); border-color: color-mix(in srgb, var(--primary) 55%, var(--line)); }
+  100% { transform: none; }
+}
+@keyframes stepTickDownA {
+  0% { transform: translateY(1.5px); color: var(--primary); border-color: color-mix(in srgb, var(--primary) 55%, var(--line)); }
+  100% { transform: none; }
+}
+@keyframes stepTickDownB {
+  0% { transform: translateY(1.5px); color: var(--primary); border-color: color-mix(in srgb, var(--primary) 55%, var(--line)); }
+  100% { transform: none; }
+}
+@keyframes lunasFlashA {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 42%, transparent); border-color: var(--primary); }
+  100% { box-shadow: 0 0 0 8px transparent; }
+}
+@keyframes lunasFlashB {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 42%, transparent); border-color: var(--primary); }
+  100% { box-shadow: 0 0 0 8px transparent; }
+}
+@keyframes lineFlash {
+  0% { background-color: color-mix(in srgb, var(--primary-soft) 36%, transparent); }
+  100% { background-color: transparent; }
+}
+@keyframes dotPulseBrand {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand) 42%, transparent); }
+  50% { box-shadow: 0 0 0 4px transparent; }
+}
+@keyframes urgentRingBreath {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand) 0%, transparent); }
+  50% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 16%, transparent); }
+}
+@keyframes iconDangerWiggle {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-12deg); }
+  60% { transform: rotate(10deg); }
+  85% { transform: rotate(-5deg); }
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -2671,23 +3801,65 @@ input[type="checkbox"]:checked {
     transition-property: color, background-color, border-color, opacity !important;
     transition-duration: 140ms !important;
   }
-  button:active:not(:disabled),
+  button:not(.lookup-clear):active:not(:disabled),
   .button-link:active,
+  .stepper-btn:active:not(:disabled),
   .daily-actions > button:enabled:hover > svg:last-child,
   .lookup-options[data-starting-style],
   .lookup-options[data-ending-style],
+  .lookup-option[data-highlighted],
   .sidebar nav button:hover:not(:disabled),
   .sidebar nav button:not(.active):hover:not(:disabled),
+  .sidebar nav button:hover:not(:disabled) svg,
+  .sidebar nav button[data-tab]:hover:not(:disabled) svg,
   .sidebar nav button.active svg,
   .daily-actions > button:enabled:hover .daily-action-icon,
+  .daily-actions > button:enabled:hover .daily-action-icon svg,
+  .daily-actions > button[data-action]:enabled:hover .daily-action-icon svg,
   .quick-search-item.active .quick-search-go svg,
   .quick-search-item:hover .quick-search-go svg,
+  .quick-search-head:focus-within .quick-search-icon,
+  .quick-search-trigger:hover:not(:disabled) svg,
+  .quick-search-trigger:hover:not(:disabled) .quick-search-kbd,
+  .quick-search-trigger:active:not(:disabled) .quick-search-kbd,
   .dashboard-summary .metric:hover,
+  .dashboard-summary .metric::before,
+  .quick-search-item::before,
+  .brand-block:hover .brand-mark,
+  .brand-block:hover .brand-mark svg,
+  .topbar-title:hover .topbar-brand,
+  .topbar-title:hover .topbar-brand svg,
   .daily-secondary-chip:hover:not(:disabled),
+  .daily-secondary-chip:hover:not(:disabled) svg,
+  .daily-secondary-chip[data-action]:hover:not(:disabled) svg,
   .recent-pharmacies button:hover:not(:disabled),
+  .sku-pill:hover,
   .quick-search-trigger:hover:not(:disabled),
   .theme-toggle:hover:not(:disabled),
-  .attention-group li button:hover:not(:disabled) { transform: none; filter: none; }
+  .theme-toggle:hover:not(:disabled) svg,
+  .theme-toggle[data-theme-mode]:hover:not(:disabled) svg,
+  .attention-group li button:hover:not(:disabled),
+  .analytics-nav-item:not(.active):hover:not(:disabled) .analytics-nav-title,
+  .chart-legend li:hover i,
+  .dashboard-ranking li:hover .ranking-position,
+  .crud-toolbar > button:hover:not(:disabled) svg,
+  .line-box > button:hover:not(:disabled) svg,
+  .dialog-close-btn:hover:not(:disabled) svg,
+  .quick-search-clear:hover:not(:disabled) svg,
+  .lookup-clear:hover:not(:disabled) svg,
+  .line-remove-btn:hover:not(:disabled) svg,
+  .edit-action-btn:hover:not(:disabled) svg,
+  .restock-suggest-btn:hover:not(:disabled) svg,
+  .month-stepper-btn:hover:not(:disabled) svg,
+  .month-stepper-btn[data-step-dir]:hover:not(:disabled) svg,
+  .sign-out:hover:not(:disabled) svg,
+  .wa-button:hover svg,
+  .wa-button-primary:hover svg,
+  .inline-contact-link:hover svg,
+  .currency-input-wrap:focus-within .currency-prefix { transform: none !important; filter: none !important; }
+  .dashboard-summary .metric.featured::after,
+  .toast::after,
+  .save-check-badge::after { display: none; }
   .dialog-panel,
   .dialog-panel[open],
   .dialog-panel:not(.dialog-compact),
@@ -2696,7 +3868,11 @@ input[type="checkbox"]:checked {
   .quick-search-dialog[open] { transform: none !important; filter: none !important; }
   .lookup-clear:active:not(:disabled) { transform: translateY(-50%); }
   details::details-content,
-  .sliding-pill { transition: none !important; }
+  .sliding-pill,
+  .analytics-sliding-pill,
+  .analytics-group-switch::before,
+  .chart-active-band,
+  .chart-crosshair { transition: none !important; }
   .dialog-panel::backdrop,
   .dialog-panel[open]::backdrop { transition: none !important; }
   .dialog-panel[open]::backdrop { backdrop-filter: blur(3px); }
@@ -2725,6 +3901,7 @@ input[type="checkbox"]:checked {
   body.printing-statement .app { display: block !important; }
   body.printing-statement .content { padding: 0 !important; max-width: none !important; }
   body.printing-statement #pharmacy-statement { position: static !important; width: 100%; margin: 0; padding: 0; border: 0; box-shadow: none; background: white; color: black; }
+  body.printing-statement #pharmacy-statement::after { display: none !important; }
   body.printing-statement #pharmacy-statement :is(h3, h4, p, a, dt, dd) { color: black !important; text-decoration: none; }
   body.printing-statement .no-print { display: none !important; }
   body.printing-statement .statement-balances { border-block-color: #cccccc !important; }

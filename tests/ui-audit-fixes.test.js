@@ -54,7 +54,7 @@ const swSource = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8
 const appVersion = mainSource.match(/const APP_VERSION = "([^"]+)";/)?.[1];
 const swVersion = swSource.match(/const SHELL_CACHE = "herbal-shell-([^"]+)";/)?.[1];
 assert.ok(appVersion && swVersion, "App and service worker versions must both be defined");
-assert.equal(appVersion, "2026-12-09.4", "APP_VERSION must be bumped to release 2026-12-09.4");
+assert.equal(appVersion, "2026-12-09.5", "APP_VERSION must be bumped to release 2026-12-09.5");
 assert.equal(appVersion, swVersion, "APP_VERSION and SHELL_CACHE version must match");
 assert.match(mainSource, /@fontsource-variable\/fraunces/, "src/main.jsx must import @fontsource-variable/fraunces");
 assert.match(mainSource, /theme === "dark" \? "#101613" : "#f6f2ea"/, "src/main.jsx must sync theme-color to #101613 / #f6f2ea");

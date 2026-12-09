@@ -121,7 +121,7 @@ const newRequestId = () => globalThis.crypto?.randomUUID?.() || "xxxxxxxx-xxxx-4
   const value = Math.random() * 16 | 0;
   return (char === "x" ? value : (value & 3) | 8).toString(16);
 });
-const APP_VERSION = "2026-12-09.4";
+const APP_VERSION = "2026-12-09.5";
 const money = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
 const numbers = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 });
 const percentOne = new Intl.NumberFormat("id-ID", { style: "percent", maximumFractionDigits: 1 });
@@ -943,7 +943,7 @@ function AppSidebar({ user, tabs, activeTab, setActiveTab }) {
   }
   const primary = primaryTabs.filter((tab) => tabs.includes(tab));
   const navigation = <nav aria-label="Navigasi utama">
-    <div className="nav-group">{primary.map((tab) => { const Icon = tabIcons[tab]; return <button type="button" key={tab} className={activeTab === tab ? "active" : ""} aria-current={activeTab === tab ? "page" : undefined} onClick={() => navigate(tab)}><Icon aria-hidden="true" /><span>{primaryTabLabel(tab)}</span></button>; })}</div>
+    <div className="nav-group">{primary.map((tab) => { const Icon = tabIcons[tab]; return <button type="button" key={tab} data-tab={tab} className={activeTab === tab ? "active" : ""} aria-current={activeTab === tab ? "page" : undefined} onClick={() => navigate(tab)}><Icon aria-hidden="true" /><span>{primaryTabLabel(tab)}</span></button>; })}</div>
     <details className="more-navigation" open><summary>Menu lainnya</summary>
     <div className="more-navigation-groups">
     {navGroups.map((group) => {
@@ -955,7 +955,7 @@ function AppSidebar({ user, tabs, activeTab, setActiveTab }) {
         {!duplicateSingle && <span className="nav-group-label" aria-hidden="true">{groupTitle}</span>}
         {visibleGroupTabs.map((tab) => {
           const Icon = tabIcons[tab];
-          return <button type="button" key={tab} className={activeTab === tab ? "active" : ""} aria-current={activeTab === tab ? "page" : undefined} onClick={() => navigate(tab)}><Icon aria-hidden="true" /> <span>{displayName(tab)}</span></button>;
+          return <button type="button" key={tab} data-tab={tab} className={activeTab === tab ? "active" : ""} aria-current={activeTab === tab ? "page" : undefined} onClick={() => navigate(tab)}><Icon aria-hidden="true" /> <span>{displayName(tab)}</span></button>;
         })}
       </div>;
     })}</div></details>
@@ -978,9 +978,9 @@ function AppSidebar({ user, tabs, activeTab, setActiveTab }) {
     <nav className="mobile-nav" aria-label="Halaman utama">
       {primaryTabs.filter((tab) => tabs.includes(tab)).map((tab) => {
         const Icon = tabIcons[tab];
-        return <button type="button" key={tab} aria-label={primaryTabLabel(tab)} aria-current={activeTab === tab ? "page" : undefined} onClick={() => navigate(tab)}><Icon aria-hidden="true" /><span>{mobileTabLabels[tab] || primaryTabLabel(tab)}</span></button>;
+        return <button type="button" key={tab} data-tab={tab} aria-label={primaryTabLabel(tab)} aria-current={activeTab === tab ? "page" : undefined} onClick={() => navigate(tab)}><Icon aria-hidden="true" /><span>{mobileTabLabels[tab] || primaryTabLabel(tab)}</span></button>;
       })}
-      <button type="button" aria-label="Semua halaman" aria-haspopup="dialog" aria-expanded={menuOpen} onClick={() => { restoreMenuFocus.current = true; setMenuOpen(true); }}><Menu aria-hidden="true" /><span>Menu</span></button>
+      <button type="button" data-tab="Menu" aria-label="Semua halaman" aria-haspopup="dialog" aria-expanded={menuOpen} onClick={() => { restoreMenuFocus.current = true; setMenuOpen(true); }}><Menu aria-hidden="true" /><span>Menu</span></button>
     </nav>
     <Dialog title="Semua halaman" open={menuOpen} restoreFocus={restoreMenuFocus.current} onClose={() => { restoreMenuFocus.current = true; setMenuOpen(false); }}>
       <div className="menu-navigation">{navigation}</div>
@@ -990,6 +990,8 @@ function AppSidebar({ user, tabs, activeTab, setActiveTab }) {
 }
 
 function Topbar({ activeTab, loading, message, theme, toggleTheme, onOpenSearch }) {
+  const toastText = typeof message === "object" && message !== null ? message.text : message;
+  const toastKey = typeof message === "object" && message !== null ? message.id : message;
   return <div className="topbar" data-loading={loading ? "true" : undefined}>
     <div className="topbar-title">
       <span className="topbar-brand" aria-hidden="true"><Leaf aria-hidden="true" /></span>
@@ -999,14 +1001,14 @@ function Topbar({ activeTab, loading, message, theme, toggleTheme, onOpenSearch 
       {loading && <span role="status" className="sync-status">Memperbarui…</span>}
       {onOpenSearch && typeof QuickSearchTrigger !== "undefined" && <QuickSearchTrigger onOpen={onOpenSearch} />}
       <ThemeToggle theme={theme} toggleTheme={toggleTheme} />
-      {message && <span key={message} className="toast" role="status" aria-live="polite">{message}</span>}
+      {toastText && <span key={toastKey} className="toast" role="status" aria-live="polite">{toastText}</span>}
     </div>
   </div>;
 }
 
 function ThemeToggle({ theme, toggleTheme }) {
   const dark = theme === "dark";
-  return <button type="button" className="secondary theme-toggle" onClick={toggleTheme} aria-label={dark ? "Gunakan tampilan terang" : "Gunakan tampilan gelap"} title={dark ? "Gunakan tampilan terang" : "Gunakan tampilan gelap"}>
+  return <button type="button" className="secondary theme-toggle" data-theme-mode={theme} onClick={toggleTheme} aria-label={dark ? "Gunakan tampilan terang" : "Gunakan tampilan gelap"} title={dark ? "Gunakan tampilan terang" : "Gunakan tampilan gelap"}>
     <span key={theme} className="icon-swap" aria-hidden="true">{dark ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}</span>
     <span key={`label-${theme}`} className="theme-toggle-label text-swap">{dark ? "Terang" : "Gelap"}</span>
   </button>;
@@ -1043,7 +1045,7 @@ async function copyPlainText(text) {
   }
 }
 
-function Dashboard({ data, filters, setFilters, openQuick, openPharmacy, loading = false, loadError = "", businessName = "FIFA Herbal" }) {
+function Dashboard({ data, filters, setFilters, openQuick, openPharmacy, loading = false, loadError = "", businessName = "FIFA Herbal", insight = "" }) {
   const currentDate = today();
   const [copyState, setCopyState] = useState("");
   const copyTimer = useRef(null);
@@ -1094,7 +1096,7 @@ function Dashboard({ data, filters, setFilters, openQuick, openPharmacy, loading
       disclosure: {
         label: `${numbers.format(outstandingPharmacies.length)} apotek`,
         content: outstandingPharmacies.length ? <ul className="outstanding-list" aria-label="Apotek dengan tagihan">
-          {outstandingPharmacies.map((row) => <li key={row.id}><button type="button" onClick={() => openPharmacy(row.id)}><span>{row.label}</span><span>{money.format(row.value)}</span></button></li>)}
+          {outstandingPharmacies.map((row, idx) => <li key={row.id} style={{ "--i": Math.min(idx, 7) }}><button type="button" onClick={() => openPharmacy(row.id)}><span>{row.label}</span><span>{money.format(row.value)}</span></button></li>)}
         </ul> : <p className="empty-state">Tidak ada tagihan.</p>,
       },
       details: [{ label: "Kredit / kelebihan pembayaran (Rp)", value: money.format(t.credits) }, { label: "Saldo tagihan bersih (Rp)", value: money.format(t.unpaid) }] },
@@ -1107,29 +1109,50 @@ function Dashboard({ data, filters, setFilters, openQuick, openPharmacy, loading
   ];
   const cashSeries = [{ key: "paid", label: "Pembayaran diterima" }, ...(!pharmacyId ? [{ key: "cash_out", label: "Pemasok + pengeluaran" }] : [])];
   const charts = [
-    { id: "sales", title: "Pendapatan penjualan bulanan (Rp)", description: "Penjualan yang tercatat pada tanggal laporan, bukan jumlah pembayaran.",
+    { id: "sales", shortTitle: "Penjualan", title: "Pendapatan penjualan bulanan (Rp)", description: "Penjualan yang tercatat pada tanggal laporan, bukan jumlah pembayaran.",
       rows: months, series: [{ key: "omzet", label: "Pendapatan penjualan" }], unit: "Rp", format: moneyValue, extra: { key: "sold", label: "Terjual (unit)", format: numbers.format },
       headers: ["Bulan", "Terjual (unit)", "Pendapatan penjualan (Rp)"], render: (row) => [dashboardMonthLabel(row.month), row.sold, money.format(row.omzet)] },
-    { id: "profit", title: "Keuntungan penjualan bulanan (Rp)", description: pharmacyId ? "Keuntungan = penjualan − HPP − kerugian stok. Pengeluaran usaha bersama belum dialokasikan ke apotek." : "Keuntungan = penjualan − HPP − kerugian stok − pengeluaran usaha tercatat.",
+    { id: "profit", shortTitle: "Keuntungan", title: "Keuntungan penjualan bulanan (Rp)", description: pharmacyId ? "Keuntungan = penjualan − HPP − kerugian stok. Pengeluaran usaha bersama belum dialokasikan ke apotek." : "Keuntungan = penjualan − HPP − kerugian stok − pengeluaran usaha tercatat.",
       rows: months, series: [{ key: "gross_profit", label: "Laba penjualan" }, { key: "profit", label: pharmacyId ? "Laba setelah kerugian stok" : "Keuntungan setelah biaya" }], line: true, unit: "Rp", format: moneyValue,
       details: "Rincian keuntungan per bulan", headers: ["Bulan", "Pendapatan penjualan (Rp)", "HPP (Rp)", "Kerugian stok (Rp)", "Pengeluaran (Rp)", "Keuntungan (Rp)"],
       render: (row) => [dashboardMonthLabel(row.month), money.format(row.omzet), money.format(row.modal_sold), money.format(row.stock_loss), moneyValue(row.expenses), money.format(row.profit)] },
-    { id: "cash", title: "Arus kas bulanan (Rp)", description: pharmacyId ? "Pembayaran pelanggan apotek ini. Pembayaran pemasok dan pengeluaran bersama belum dialokasikan." : "Kas masuk dari pelanggan dibandingkan kas keluar kepada pemasok dan pengeluaran. Bukan saldo rekening atau laba.",
+    { id: "cash", shortTitle: "Arus kas", title: "Arus kas bulanan (Rp)", description: pharmacyId ? "Pembayaran pelanggan apotek ini. Pembayaran pemasok dan pengeluaran bersama belum dialokasikan." : "Kas masuk dari pelanggan dibandingkan kas keluar kepada pemasok dan pengeluaran. Bukan saldo rekening atau laba.",
       rows: months, series: cashSeries, unit: "Rp", format: moneyValue,
       headers: ["Bulan", "Pembayaran diterima (Rp)", "Pembayaran pemasok (Rp)", "Pengeluaran (Rp)", "Kas keluar (Rp)", "Arus kas bersih (Rp)"],
       render: (row) => [dashboardMonthLabel(row.month), money.format(row.paid), moneyValue(row.supplier_payments), moneyValue(row.expenses), moneyValue(row.cash_out), moneyValue(row.net_cash)] },
-    { id: "stock", title: "Pergerakan stok bulanan (unit)", description: "Unit dikirim, terjual, dan diretur per bulan. Sisa stok dihitung hingga akhir bulan pilihan.",
+    { id: "stock", shortTitle: "Pergerakan stok", title: "Pergerakan stok bulanan (unit)", description: "Unit dikirim, terjual, dan diretur per bulan. Sisa stok dihitung hingga akhir bulan pilihan.",
       rows: months, series: [{ key: "sent", label: "Dikirim" }, { key: "sold", label: "Terjual" }, { key: "returned", label: "Diretur" }], unit: "unit", format: numbers.format,
       headers: ["Bulan", "Dikirim (unit)", "Terjual (unit)", "Diretur (unit)", "Sisa stok (unit)"],
       render: (row) => [dashboardMonthLabel(row.month), row.sent, row.sold, row.returned, row.remaining] },
-    { id: "products", title: "Produk terlaris (unit)", rows: rankings.products, format: numbers.format, headers: ["Produk", "Terjual (unit)"] },
-    { id: "product-profit", title: "Laba produk setelah kerugian stok (Rp)", description: "Pendapatan penjualan dikurangi HPP dan kerugian stok rusak/kedaluwarsa. Belum dikurangi pengeluaran usaha bersama.", rows: rankings.productProfit, format: moneyValue, headers: ["Produk", "Laba setelah kerugian stok (Rp)"] },
-    { id: "pharmacies", title: "Apotek menurut penjualan (Rp)", rows: rankings.pharmacies, format: moneyValue, onSelect: openPharmacy, headers: ["Apotek", "Pendapatan penjualan (Rp)"] },
-    { id: "outstanding", title: "Tagihan belum dibayar per apotek (Rp)", description: "Tagihan positif hingga akhir bulan pilihan. Kredit apotek lain tidak mengurangi tagihan ini.", rows: rankings.outstanding, format: moneyValue, onSelect: openPharmacy, headers: ["Apotek", "Tagihan belum dibayar (Rp)"] },
-    { id: "expenses", title: "Pengeluaran menurut kategori (Rp)", description: pharmacyId ? "Pengeluaran usaha bersama belum dialokasikan ke apotek. Pilih Semua apotek untuk melihat rincian usaha." : "Pengeluaran usaha yang tercatat pada bulan pilihan.",
+    { id: "products", shortTitle: "Produk terlaris", title: "Produk terlaris (unit)", rows: rankings.products, format: numbers.format, headers: ["Produk", "Terjual (unit)"] },
+    { id: "product-profit", shortTitle: "Laba produk", title: "Laba produk setelah kerugian stok (Rp)", description: "Pendapatan penjualan dikurangi HPP dan kerugian stok rusak/kedaluwarsa. Belum dikurangi pengeluaran usaha bersama.", rows: rankings.productProfit, format: moneyValue, headers: ["Produk", "Laba setelah kerugian stok (Rp)"] },
+    { id: "pharmacies", shortTitle: "Penjualan apotek", title: "Apotek menurut penjualan (Rp)", rows: rankings.pharmacies, format: moneyValue, onSelect: openPharmacy, headers: ["Apotek", "Pendapatan penjualan (Rp)"] },
+    { id: "outstanding", shortTitle: "Tagihan apotek", title: "Tagihan belum dibayar per apotek (Rp)", description: "Tagihan positif hingga akhir bulan pilihan. Kredit apotek lain tidak mengurangi tagihan ini.", rows: rankings.outstanding, format: moneyValue, onSelect: openPharmacy, headers: ["Apotek", "Tagihan belum dibayar (Rp)"] },
+    { id: "expenses", shortTitle: "Pengeluaran", title: "Pengeluaran menurut kategori (Rp)", description: pharmacyId ? "Pengeluaran usaha bersama belum dialokasikan ke apotek. Pilih Semua apotek untuk melihat rincian usaha." : "Pengeluaran usaha yang tercatat pada bulan pilihan.",
       rows: rankings.expenses?.map((row) => ({ ...row, label: displayName(row.label) })) ?? null, format: moneyValue, headers: ["Kategori", "Pengeluaran (Rp)"] },
   ];
+  const averageSection = {
+    id: "average",
+    shortTitle: "Rata-rata bulanan",
+    title: "Rata-rata bulanan",
+    periodKey: monthlyAverage ? String(monthlyAverage.count) : "none",
+    periodLabel: monthlyAverage ? `${numbers.format(monthlyAverage.count)} bulan` : "",
+    badge: monthlyAverage ? `${numbers.format(monthlyAverage.count)} bln` : "",
+    content: monthlyAverage ? <>
+      <p key={`${monthlyAverage.firstMonth}:${monthlyAverage.lastMonth}:${pharmacyId ? "ph" : "all"}`} className="muted chart-description text-swap">{dashboardMonthLabel(monthlyAverage.firstMonth)} – {dashboardMonthLabel(monthlyAverage.lastMonth)} · Bulan selesai{pharmacyId ? " · Apotek pilihan" : ""}</p>
+      <dl className="ledger-totals dashboard-average-values">{[
+        ["omzet", "Penjualan", money.format(monthlyAverage.omzet)],
+        ["sold", "Terjual", `${numbers.format(monthlyAverage.sold)} unit`],
+        ["profit", pharmacyId ? "Laba sebelum biaya bersama" : "Keuntungan", money.format(monthlyAverage.profit)],
+        ["paid", "Setoran apotek", money.format(monthlyAverage.paid)],
+        ["modal_delivered", "Stok dikirim (harga beli)", money.format(monthlyAverage.modal_delivered)],
+        ["expenses", "Pengeluaran usaha", moneyValue(monthlyAverage.expenses), monthlyAverage.expenses == null],
+      ].map(([id, label, value, isStatus]) => <div className="metric" key={id}><dt key={label} className="metric-head text-swap">{label}</dt><dd className={isStatus ? "is-status" : undefined}><AnimatedValue value={value} /></dd></div>)}</dl>
+    </> : <p className="empty-state">Belum ada riwayat untuk bulan yang sudah selesai.</p>,
+  };
   const queues = [{ label: "Stok menipis · 1–5 unit", rows: overview.lowStock }, { label: "Stok tanpa penjualan bulan ini", rows: overview.unsoldStock }];
+  const queueTotal = overview.lowStock.length + overview.unsoldStock.length;
+  const hasStockAttention = agedStock.units > 0 || queueTotal > 0;
   return <>
     <section className="dashboard-hero">
       <div className="dashboard-filters"><MonthFilter filters={scopedFilters} setFilters={(next) => setFilters({ ...next, month: next.month || currentMonth })} allowAll={false} /><Lookup label="Apotek" className="compact-lookup" value={pharmacyId} set={(id) => setFilters({ ...scopedFilters, pharmacyId: id })} options={data.pharmacies} placeholder="Semua apotek" /></div>
@@ -1145,7 +1168,7 @@ function Dashboard({ data, filters, setFilters, openQuick, openPharmacy, loading
           <p key={periodKey} className="muted text-swap">{dashboardMonthLabel(month)}{selectedPharmacyLabel ? ` · ${selectedPharmacyLabel}` : ""}</p>
         </div>
         <div className="dashboard-insights-actions">
-          <button type="button" className="secondary" onClick={handleCopySummary}><span key={`icon-${copyState || "idle"}`} className="icon-swap" aria-hidden="true">{copyState === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}</span><span key={`txt-${copyState || "idle"}`} className="text-swap">{copyState === "copied" ? "Tersalin" : copyState === "error" ? "Gagal menyalin" : "Salin ringkasan WA"}</span></button>
+          <button type="button" className="secondary copy-feedback-btn" data-copied={copyState === "copied" ? "true" : undefined} onClick={handleCopySummary}><span key={`icon-${copyState || "idle"}`} className="icon-swap" aria-hidden="true">{copyState === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}</span><span key={`txt-${copyState || "idle"}`} className="text-swap">{copyState === "copied" ? "Tersalin" : copyState === "error" ? "Gagal menyalin" : "Salin ringkasan WA"}</span></button>
           <a className="button-link secondary wa-button" href={typeof whatsAppUrl === "function" ? whatsAppUrl("", summaryText) : "#"} target="_blank" rel="noopener noreferrer"><MessageCircle aria-hidden="true" /><span>Buka WA</span></a>
         </div>
       </div>
@@ -1157,52 +1180,79 @@ function Dashboard({ data, filters, setFilters, openQuick, openPharmacy, loading
         </li>)}
       </ul>}
     </section>}
-    <details className="panel dashboard-average" aria-labelledby="dashboard-average-title">
-      <summary className="dashboard-chart-summary">
-        <h3 id="dashboard-average-title">Rata-rata bulanan</h3>
-        {monthlyAverage && <span key={monthlyAverage.count} className="chart-period text-swap">{numbers.format(monthlyAverage.count)} bulan</span>}
-      </summary>
-      <div className="dashboard-chart-body">
-        {monthlyAverage ? <>
-          <p key={`${monthlyAverage.firstMonth}:${monthlyAverage.lastMonth}:${pharmacyId ? "ph" : "all"}`} className="muted chart-description text-swap">{dashboardMonthLabel(monthlyAverage.firstMonth)} – {dashboardMonthLabel(monthlyAverage.lastMonth)} · Bulan selesai{pharmacyId ? " · Apotek pilihan" : ""}</p>
-          <dl className="ledger-totals dashboard-average-values">{[
-            ["omzet", "Penjualan", money.format(monthlyAverage.omzet)],
-            ["sold", "Terjual", `${numbers.format(monthlyAverage.sold)} unit`],
-            ["profit", pharmacyId ? "Laba sebelum biaya bersama" : "Keuntungan", money.format(monthlyAverage.profit)],
-            ["paid", "Setoran apotek", money.format(monthlyAverage.paid)],
-            ["modal_delivered", "Stok dikirim (harga beli)", money.format(monthlyAverage.modal_delivered)],
-            ["expenses", "Pengeluaran usaha", moneyValue(monthlyAverage.expenses)],
-          ].map(([id, label, value]) => <div className="metric" key={id}><dt key={label} className="metric-head text-swap">{label}</dt><dd><AnimatedValue value={value} /></dd></div>)}</dl>
-        </> : <p className="empty-state">Belum ada riwayat untuk bulan yang sudah selesai.</p>}
-      </div>
-    </details>
-    <AgedStockBreakdown stock={agedStock} openPharmacy={openPharmacy} />
+    <section className={`panel dashboard-stock-watch${hasStockAttention ? " has-attention" : ""}`} aria-label="Perhatian stok">
+      <AgedStockBreakdown stock={agedStock} openPharmacy={openPharmacy} />
+      <details className="panel attention-panel dashboard-stock-queues" aria-labelledby="attention-title">
+        <summary className="dashboard-chart-summary">
+          <div className="aged-stock-heading">
+            <h3 id="attention-title">Tindak lanjut stok</h3>
+            <small key={`${overview.lowStock.length}:${overview.unsoldStock.length}`} className="muted text-swap">Stok menipis: {numbers.format(overview.lowStock.length)} · Tanpa penjualan: {numbers.format(overview.unsoldStock.length)}</small>
+          </div>
+          <span className={`chart-period${queueTotal > 0 ? " stock-queue-total" : ""}`}><AnimatedValue value={`${numbers.format(queueTotal)} posisi`} /></span>
+        </summary>
+        <div className="attention-grid">{queues.map((queue, groupIdx) => <section className="attention-group" style={{ "--i": groupIdx }} key={queue.label}>
+          <h4>{queue.label}<span><AnimatedValue value={numbers.format(queue.rows.length)} /></span></h4>
+          {queue.rows.length ? <><ul>{queue.rows.slice(0, 5).map((row, rowIdx) => <li key={row.pharmacy_id + ":" + row.product_id} style={{ "--i": rowIdx }}><button type="button" onClick={() => openPharmacy(row.pharmacy_id)}><span><strong>{row.product}</strong><small>{row.pharmacy}</small></span><b>{numbers.format(row.remaining)} unit</b></button></li>)}</ul>{queue.rows.length > 5 && <p>Menampilkan 5 dari {numbers.format(queue.rows.length)} posisi stok. Buka apotek untuk melihat rinciannya.</p>}</> : <p>Tidak ada catatan yang sesuai.</p>}
+        </section>)}</div>
+      </details>
+    </section>
     {typeof LazyDashboardCharts !== "undefined" ? (
       <ChunkErrorBoundary>
-        <React.Suspense fallback={<section className="panel loading-panel" role="status"><div className="loading-panel-head"><span className="loading-dot" aria-hidden="true" /><span>Memuat grafik ringkasan…</span></div><div className="skeleton-grid" aria-hidden="true"><div className="skeleton-card"><span className="skeleton-line w-55" /><span className="skeleton-line h-lg w-80" /></div><div className="skeleton-card"><span className="skeleton-line w-55" /><span className="skeleton-line h-lg w-80" /></div></div></section>}>
-          <LazyDashboardCharts charts={charts} month={month} currentMonth={currentMonth} periodKey={periodKey} Table={Table} />
+        <React.Suspense fallback={<section className="panel loading-panel" role="status"><div className="loading-panel-head"><span className="loading-dot" aria-hidden="true" /><span>Memuat grafik ringkasan…</span></div><div className="skeleton-grid" aria-hidden="true"><div className="skeleton-card"><span className="skeleton-line w-45" /><span className="skeleton-line h-lg w-80" /><span className="skeleton-line w-60" /></div><div className="skeleton-card"><span className="skeleton-line w-55" /><span className="skeleton-line h-lg w-80" /><span className="skeleton-line w-50" /></div></div></section>}>
+          <LazyDashboardCharts charts={charts} average={averageSection} initialId={insight} month={month} currentMonth={currentMonth} periodKey={periodKey} Table={Table} />
         </React.Suspense>
       </ChunkErrorBoundary>
-    ) : <section className="dashboard-chart-grid" aria-label="Grafik kinerja usaha">
-      {charts.map((chart) => <details className="panel dashboard-chart" key={chart.id} data-chart={chart.id} aria-labelledby={`dashboard-${chart.id}-title`}>
-        <summary className="dashboard-chart-summary"><h3 id={`dashboard-${chart.id}-title`}>{chart.title}</h3><span key={chart.series ? "6m" : month} className={chart.series ? "chart-period" : "chart-period text-swap"}>{chart.series ? "6 bulan" : dashboardMonthLabel(month, true)}</span></summary>
-        <div className="dashboard-chart-body">
-        {chart.description && <p key={chart.description} className="muted chart-description text-swap">{chart.description}</p>}
-        {chart.rows == null ? <p key="unallocated" className="empty-state text-swap">Belum dialokasikan ke apotek.</p> : chart.series
-          ? <DashboardTrend title={chart.title} rows={chart.rows} series={chart.series} format={chart.format} unit={chart.unit} line={chart.line} extra={chart.extra} currentMonth={currentMonth} resetKey={periodKey} />
-          : <DashboardRanking rows={chart.rows} format={chart.format} onSelect={chart.onSelect} resetKey={periodKey} />}
-        {chart.rows && <details className="chart-records"><summary>{chart.details || "Rincian angka"}</summary><Table paginate={false} headers={chart.headers} rows={chart.rows} render={chart.render || ((row) => [chart.onSelect ? <button type="button" className="text-link" onClick={() => chart.onSelect(row.id)}>{row.label}</button> : row.label, chart.format(row.value)])} /></details>}
-        </div>
-      </details>)}
-    </section>}
-    <details className="panel attention-panel dashboard-stock-queues" aria-labelledby="attention-title">
-      <summary className="dashboard-chart-summary"><div><h3 id="attention-title">Tindak lanjut stok</h3><small key={`${overview.lowStock.length}:${overview.unsoldStock.length}`} className="muted text-swap">Stok menipis: {numbers.format(overview.lowStock.length)} · Tanpa penjualan: {numbers.format(overview.unsoldStock.length)}</small></div></summary>
-      <div className="attention-grid">{queues.map((queue) => <section className="attention-group" key={queue.label}>
-        <h4>{queue.label}<span key={queue.rows.length} className="text-swap">{numbers.format(queue.rows.length)}</span></h4>
-        {queue.rows.length ? <><ul>{queue.rows.slice(0, 5).map((row) => <li key={row.pharmacy_id + ":" + row.product_id}><button type="button" onClick={() => openPharmacy(row.pharmacy_id)}><span><strong>{row.product}</strong><small>{row.pharmacy}</small></span><b>{numbers.format(row.remaining)} unit</b></button></li>)}</ul>{queue.rows.length > 5 && <p>Menampilkan 5 dari {numbers.format(queue.rows.length)} posisi stok. Buka apotek untuk melihat rinciannya.</p>}</> : <p>Tidak ada catatan yang sesuai.</p>}
-      </section>)}</div>
-    </details>
+    ) : typeof DashboardChartsGrid !== "undefined" ? (
+      <DashboardChartsGrid charts={charts} average={averageSection} initialId={insight} month={month} currentMonth={currentMonth} periodKey={periodKey} Table={Table} />
+    ) : <DashboardAnalyticsFallback charts={charts} average={averageSection} initialId={insight} month={month} currentMonth={currentMonth} periodKey={periodKey} Table={Table} />}
   </>;
+}
+
+function DashboardAnalyticsFallback({ charts = [], month, currentMonth, periodKey, Table, average = null, initialId = "" }) {
+  const trendItems = [...charts.filter((item) => item.series), ...(average ? [{ ...average, id: average.id || "average", isAverage: true }] : [])];
+  const monthItems = charts.filter((item) => !item.series);
+  const allItems = [...trendItems, ...monthItems];
+  const mappedId = initialId === "monthlyProfit" ? "profit" : initialId === "topNetMargin" ? "product-profit" : initialId;
+  const defaultId = mappedId && allItems.some((item) => item.id === mappedId) ? mappedId : (allItems[0]?.id || "");
+  const [selectedId, setSelectedId] = useState(defaultId);
+  const chart = allItems.find((item) => item.id === selectedId) || allItems[0] || null;
+  if (!chart) return null;
+  const activeGroup = monthItems.some((item) => item.id === chart.id) ? "month" : "trend";
+  const shortMonthLabel = dashboardMonthLabel(month, true);
+  const groups = [
+    ...(trendItems.length ? [{ id: "trend", label: "Tren 6 bulan", items: trendItems }] : []),
+    ...(monthItems.length ? [{ id: "month", label: `Peringkat · ${shortMonthLabel}`, items: monthItems }] : []),
+  ];
+  return <section className="panel dashboard-analytics" aria-label="Grafik kinerja usaha">
+    <div className="analytics-nav">
+      {groups.length > 1 && <div className="analytics-group-switch" data-active-group={activeGroup} role="group" aria-label="Kategori grafik">
+        {groups.map((group) => <button key={group.id} type="button" className={activeGroup === group.id ? "active" : "secondary"} aria-pressed={activeGroup === group.id} onClick={() => setSelectedId(group.items[0].id)}>
+          <span key={group.id === "month" ? month : "trend"} className={group.id === "month" ? "text-swap" : undefined}>{group.label}</span>
+        </button>)}
+      </div>}
+      <div className="analytics-tablist" role="tablist" aria-label="Pilih analisis kinerja">
+        {groups.map((group) => <div key={group.id} role="none" className="analytics-nav-group" data-active-group={activeGroup === group.id ? "true" : "false"}>
+          <span className="analytics-nav-label" aria-hidden="true">{group.label}</span>
+          <div role="none" className="analytics-nav-items">{group.items.map((item) => <button key={item.id} type="button" role="tab" id={`dashboard-${item.id}-tab`} aria-selected={item.id === chart.id} aria-controls={item.id === chart.id ? `dashboard-${item.id}-panel` : undefined} tabIndex={item.id === chart.id ? 0 : -1} className={`analytics-nav-item${item.id === chart.id ? " active" : ""}`} onClick={() => setSelectedId(item.id)}><span className="analytics-nav-title">{item.shortTitle || item.title}</span>{item.badge && <span className="analytics-nav-badge">{item.badge}</span>}</button>)}</div>
+        </div>)}
+      </div>
+    </div>
+    <div className="analytics-stage" role="tabpanel" id={`dashboard-${chart.id}-panel`} aria-labelledby={`dashboard-${chart.id}-tab`} data-chart={chart.id}>
+      <div key={chart.id} className="analytics-stage-inner subtab-stage">
+        <div className="analytics-stage-head">
+          <h3 id={`dashboard-${chart.id}-title`}>{chart.title}</h3>
+          {chart.isAverage ? (chart.periodLabel && <span key={chart.periodKey || chart.periodLabel} className="chart-period text-swap">{chart.periodLabel}</span>) : <span key={chart.series ? "6m" : month} className={chart.series ? "chart-period" : "chart-period text-swap"}>{chart.series ? "6 bulan" : shortMonthLabel}</span>}
+        </div>
+        {chart.isAverage ? chart.content : <>
+          {chart.description && <p key={chart.description} className="muted chart-description text-swap">{chart.description}</p>}
+          {chart.rows == null ? <p key="unallocated" className="empty-state text-swap">Belum dialokasikan ke apotek.</p> : chart.series
+            ? <DashboardTrend title={chart.title} rows={chart.rows} series={chart.series} format={chart.format} unit={chart.unit} line={chart.line} extra={chart.extra} currentMonth={currentMonth} resetKey={periodKey} />
+            : <DashboardRanking rows={chart.rows} format={chart.format} onSelect={chart.onSelect} resetKey={periodKey} />}
+          {chart.rows && chart.rows.length > 0 && <details className="chart-records"><summary>{chart.details || "Rincian angka"}</summary><Table paginate={false} headers={chart.headers} rows={chart.rows} render={chart.render || ((row) => [chart.onSelect ? <button type="button" className="text-link" onClick={() => chart.onSelect(row.id)}>{row.label}</button> : row.label, chart.format(row.value)])} /></details>}
+        </>}
+      </div>
+    </div>
+  </section>;
 }
 
 function AgedStockBreakdown({ stock, openPharmacy }) {
@@ -1288,7 +1338,7 @@ function AgedStockBreakdown({ stock, openPharmacy }) {
         </div>
       </div>}
       {groups.length ? <div key={`${groupBy}:${deliveryMonth}:${sort}`} className="aged-stock-groups subtab-stage">
-        {groups.map((group) => <details className="aged-stock-group" name={groupName} key={`${groupBy}:${deliveryMonth}:${group.id}`}>
+        {groups.map((group, idx) => <details className="aged-stock-group" style={{ "--i": Math.min(idx, 7) }} name={groupName} key={`${groupBy}:${deliveryMonth}:${group.id}`}>
           <summary className="dashboard-chart-summary">
             <strong>{group.label}</strong>
             <span className="aged-stock-row-meta">
@@ -2032,6 +2082,9 @@ function PaymentForm({ data, edit, repair, defaultPharmacyId = "", clear, onSave
   }, [data.pharmacies, balances]);
   const eligibleDefaultPharmacyId = pharmacies.some((pharmacy) => pharmacy.id === defaultPharmacyId) ? defaultPharmacyId : "";
   const [form, setForm, resetForm, restoredDraft, choosePharmacy] = useTransactionDraft("payment", () => edit ? { ...edit, request_id: newRequestId() } : blankPayment(data, eligibleDefaultPharmacyId), { editId: edit?.id, defaultPharmacyId: eligibleDefaultPharmacyId, onChoosePharmacy, repair });
+  const [lunasFlash, setLunasFlash] = useState("");
+  const lunasFlashTimer = useRef(null);
+  useEffect(() => () => { if (typeof clearTimeout === "function") clearTimeout(lunasFlashTimer.current); }, []);
   const pending = useMemo(() => pendingPharmacyDelta(data, pendingEntries, form.pharmacy_id, "", form.request_id), [data, pendingEntries, form.pharmacy_id, form.request_id]);
   const balance = (balances.find((row) => row.pharmacy_id === form.pharmacy_id)?.balance || 0) + pending.balanceDelta;
   const proposed = Number(form.amount_paid || 0);
@@ -2050,8 +2103,13 @@ function PaymentForm({ data, edit, repair, defaultPharmacyId = "", clear, onSave
       {form.pharmacy_id && <div className="payment-balance"><span key={billBalance < 0 ? "credit" : "due"} className="text-swap">{billBalance < 0 ? "Kelebihan pembayaran" : edit ? "Tagihan sebelum catatan ini" : "Sisa tagihan"}{pending.balancePendingCount > 0 && <small className="pending-inline-badge"> · +antrean</small>}</span><strong><AnimatedValue value={money.format(Math.abs(billBalance))} /></strong></div>}
     </div>
     <div className="wide payment-amount">
-      <Field label="Pembayaran diterima (Rp)" type="number" min="1" prefix="Rp" value={form.amount_paid} set={(amount_paid) => setForm({ ...form, amount_paid })} required />
-      <div className="full-payment-action"><button type="button" className="secondary" disabled={!form.pharmacy_id || !due || pendingPayment} onClick={() => setForm({ ...form, amount_paid: String(due) })}>Bayar lunas</button></div>
+      <Field label="Pembayaran diterima (Rp)" type="number" min="1" prefix="Rp" flash={lunasFlash} value={form.amount_paid} set={(amount_paid) => setForm({ ...form, amount_paid })} required />
+      <div className="full-payment-action"><button type="button" className="secondary" disabled={!form.pharmacy_id || !due || pendingPayment} onClick={() => {
+        if (typeof clearTimeout === "function") clearTimeout(lunasFlashTimer.current);
+        setLunasFlash((prev) => prev === "a" ? "b" : "a");
+        if (typeof setTimeout === "function") lunasFlashTimer.current = setTimeout(() => setLunasFlash(""), 500);
+        setForm({ ...form, amount_paid: String(due) });
+      }}>Bayar lunas</button></div>
       {pendingPayment && <small className="wide stock-hint">Ada pembayaran di antrean.</small>}
     </div>
     {form.pharmacy_id && proposed > 0 && <div className={`wide payment-preview${resultingBalance < 0 ? " warning" : ""}`} role="status"><span key={resultingBalance < 0 ? "credit" : "due"} className="text-swap">{resultingBalance < 0 ? "Kredit pelanggan setelah disimpan" : "Sisa tagihan setelah disimpan"}</span><strong><AnimatedValue value={money.format(Math.abs(resultingBalance))} /></strong></div>}
@@ -2140,7 +2198,7 @@ function Team({ data, run, confirmAction, onRenameMember, userId, userEmail, bus
           displayName(row.role),
           row.created_at ? formatDisplayDate(row.created_at.slice(0, 10)) : "",
           <div className="row-actions">
-            <button type="button" className="secondary icon-button" aria-label="Ubah nama anggota" title="Ubah nama anggota" onClick={() => onRenameMember?.(row)}><Pencil aria-hidden="true" /></button>
+            <button type="button" className="secondary icon-button edit-action-btn" aria-label="Ubah nama anggota" title="Ubah nama anggota" onClick={() => onRenameMember?.(row)}><Pencil aria-hidden="true" /></button>
             {row.user_id === userId || (business?.owner_id && row.user_id === business.owner_id)
               ? <span className="muted">{business?.owner_id && row.user_id === business.owner_id ? "Pemilik utama" : "Pemilik"}</span>
               : <DeleteButton label={`Hapus anggota ${memberName(row)}`} onClick={() => removeTeamMember(row, userId, run, confirmAction)} />}
@@ -2474,7 +2532,7 @@ function Dialog({ title, open, onClose, onHide, compact = false, restoreFocus = 
   return createPortal(<dialog ref={dialogRef} data-empty-exit={!shown && !hasChildren ? "true" : undefined} className={compact ? "dialog-panel dialog-compact" : "dialog-panel"} aria-labelledby={headingId} aria-label={headingId ? undefined : title} onKeyDown={containFocus} onCancel={(event) => { event.preventDefault(); close(); }}>
     <div className="dialog-head">
       <h3 id={headingId}>{title}</h3>
-      <button type="button" className="secondary icon-button" aria-label="Tutup dialog" onClick={close}><X aria-hidden="true" /></button>
+      <button type="button" className="secondary icon-button dialog-close-btn" aria-label="Tutup dialog" onClick={close}><X aria-hidden="true" /></button>
     </div>
     {children}
   </dialog>, document.body);
@@ -2651,14 +2709,17 @@ function FormGrid({ children, onSubmit }) {
   </form>;
 }
 
-function Field({ label, value, set, type = "text", required = false, wide = false, textarea = false, options = [], min, max, hint, prefix, stepper = false, stepperLabel = label, spellCheck }) {
+function Field({ label, value, set, type = "text", required = false, wide = false, textarea = false, options = [], min, max, hint, prefix, flash = "", stepper = false, stepperLabel = label, spellCheck }) {
   const Tag = textarea ? "textarea" : "input";
   const numeric = type === "number";
   const digits = numeric ? digitsOnly(value) : "";
   const listId = useId();
   const inputRef = useRef(null);
   const pendingCaretRef = useRef(null);
+  const stepPulseTimer = useRef(null);
   const [caretTick, setCaretTick] = useState(0);
+  const [stepPulse, setStepPulse] = useState("");
+  useEffect(() => () => { if (typeof clearTimeout === "function") clearTimeout(stepPulseTimer.current); }, []);
   const useCaretEffect = typeof document !== "undefined" && React.useLayoutEffect ? React.useLayoutEffect : useEffect;
   useEffect(() => {
     const amount = Number(digits);
@@ -2694,10 +2755,17 @@ function Field({ label, value, set, type = "text", required = false, wide = fals
   const help = hint && <small key={hint} id={`${listId}-hint`} className="stock-hint text-swap">{hint}</small>;
   if (numeric && stepper) {
     const minimum = Number(min ?? 1), maximum = Number(max ?? Infinity), amount = Number(digits || 0);
-    return <div className={`quantity-field${wide ? " wide" : ""}`}><label htmlFor={listId}>{caption}</label><div className="quantity-control"><button type="button" className="secondary" aria-label={`Kurangi ${stepperLabel}`} disabled={amount <= minimum || maximum < minimum} onClick={() => set(stepQuantity(digits, -1, minimum, maximum))}>−</button>{input}<button type="button" className="secondary" aria-label={`Tambah ${stepperLabel}`} disabled={amount >= maximum || maximum < minimum} onClick={() => set(stepQuantity(digits, 1, minimum, maximum))}>+</button></div>{help}</div>;
+    const triggerStep = (delta) => {
+      const next = stepQuantity(digits, delta, minimum, maximum);
+      if (typeof clearTimeout === "function") clearTimeout(stepPulseTimer.current);
+      setStepPulse((prev) => delta > 0 ? (prev === "up-a" ? "up-b" : "up-a") : (prev === "down-a" ? "down-b" : "down-a"));
+      if (typeof setTimeout === "function") stepPulseTimer.current = setTimeout(() => setStepPulse(""), 220);
+      set(next);
+    };
+    return <div className={`quantity-field${wide ? " wide" : ""}`}><label htmlFor={listId}>{caption}</label><div className="quantity-control" data-step={stepPulse || undefined}><button type="button" className="secondary stepper-btn" aria-label={`Kurangi ${stepperLabel}`} disabled={amount <= minimum || maximum < minimum} onClick={() => triggerStep(-1)}>−</button>{input}<button type="button" className="secondary stepper-btn" aria-label={`Tambah ${stepperLabel}`} disabled={amount >= maximum || maximum < minimum} onClick={() => triggerStep(1)}>+</button></div>{help}</div>;
   }
   if (prefix) {
-    return <label className={wide ? "wide" : ""}>{caption}<div className="currency-input-wrap"><span className="currency-prefix" aria-hidden="true">{prefix}</span>{input}</div>{help}</label>;
+    return <label className={wide ? "wide" : ""}>{caption}<div className="currency-input-wrap" data-flash={flash || undefined}><span className="currency-prefix" aria-hidden="true">{prefix}</span>{input}</div>{help}</label>;
   }
   return <label className={wide ? "wide" : ""}>{caption}{input}{help}</label>;
 }
@@ -2802,7 +2870,7 @@ function Lines({ label, rows, products, qtyKey, set, stock, stockLimit, showLots
       {shelfMode
         ? <Field label="Sisa di rak (unit)" type="number" min="0" max={limit} hint={shelfHint} value={shelfRaw} set={(value) => onShelfChange?.(index, value, limit ?? 0)} stepper stepperLabel={`sisa di rak ${product?.name || `baris ${index + 1}`}`} required />
         : <Field label="Jumlah (unit)" type="number" min="1" max={limit} hint={limit != null && (!stock || limit !== Math.max(0, stock.get(row.product_id) || 0)) ? `Bisa dicatat ${numbers.format(limit)} unit` : undefined} value={row[qtyKey]} set={(value) => update(index, { [qtyKey]: value })} stepper stepperLabel={`jumlah ${product?.name || `baris ${index + 1}`}`} required />}
-      <button className="secondary icon-button" type="button" aria-label={`Hapus ${product?.name || `baris ${index + 1}`}`} title="Hapus produk" disabled={rows.length === 1} onClick={() => onRemove ? onRemove(index) : set(rows.filter((_row, i) => i !== index))}><X aria-hidden="true" /></button>
+      <button className="secondary icon-button line-remove-btn" type="button" aria-label={`Hapus ${product?.name || `baris ${index + 1}`}`} title="Hapus produk" disabled={rows.length === 1} onClick={() => onRemove ? onRemove(index) : set(rows.filter((_row, i) => i !== index))}><X aria-hidden="true" /></button>
       {showLots && <details className="wide lot-fields"><summary>Batch &amp; kedaluwarsa</summary><div className="summary-grid"><Field label="Nomor batch" spellCheck={false} value={row.lot_number || ""} set={(lot_number) => update(index, { lot_number })} /><Field label="Tanggal kedaluwarsa" type="date" value={row.expires_on || ""} set={(expires_on) => update(index, { expires_on })} /></div><p className="form-hint">Satu batch per produk.</p></details>}
     </div>;
   })}<button className="secondary" type="button" onClick={() => set([...rows, { product_id: "", [qtyKey]: shelfMode ? 0 : 1 }])}><Plus aria-hidden="true" />Tambah produk</button></div>;
@@ -2815,13 +2883,13 @@ function Actions({ editing, clear, actionLabel, back }) {
 
 function RowActions({ onEdit, onDelete, name = "catatan", deleteLabel = "Hapus" }) {
   return <div className="row-actions">
-    <button type="button" className="secondary icon-button" aria-label={`Ubah ${name}`} title={`Ubah ${name}`} onClick={onEdit}><Pencil aria-hidden="true" /></button>
+    <button type="button" className="secondary icon-button edit-action-btn" aria-label={`Ubah ${name}`} title={`Ubah ${name}`} onClick={onEdit}><Pencil aria-hidden="true" /></button>
     <DeleteButton onClick={onDelete} label={`${deleteLabel} ${name}`} />
   </div>;
 }
 
 function DeleteButton({ onClick, label = "Hapus" }) {
-  return <button type="button" className="danger icon-button" aria-label={label} title={label} onClick={onClick}><Trash2 aria-hidden="true" /></button>;
+  return <button type="button" className="danger icon-button delete-action-btn" aria-label={label} title={label} onClick={onClick}><Trash2 aria-hidden="true" /></button>;
 }
 
 function Table({ headers, rows, render, className = "", mobileCards = true, resetKey = "", animateKey = resetKey, paginate = true }) {
@@ -2845,7 +2913,7 @@ function Table({ headers, rows, render, className = "", mobileCards = true, rese
 }
 
 function Metric({ label, value, isStatus = false, icon: Icon, tone = "neutral", featured = false, caption, captionKey: explicitCaptionKey, delta = null, details = [], className = "", compact = false, disclosure }) {
-  const detailContent = details.length > 0 && <div className="metric-details">{details.map((detail) => <div className={`metric-detail tone-${detail.tone || "neutral"}`} key={detail.label}><span>{detail.label}</span><strong><AnimatedValue value={detail.value} /></strong></div>)}</div>;
+  const detailContent = details.length > 0 && <div className="metric-details">{details.map((detail, idx) => <div className={`metric-detail tone-${detail.tone || "neutral"}`} style={{ "--i": Math.min(idx, 7) }} key={detail.label}><span>{detail.label}</span><strong><AnimatedValue value={detail.value} /></strong></div>)}</div>;
   const canExpand = Boolean(disclosure || (compact && detailContent));
   const formattedValue = typeof value === "number" ? numbers.format(value) : value;
   const captionKey = explicitCaptionKey ?? (typeof caption === "string" ? caption : undefined);
@@ -2892,13 +2960,13 @@ function MonthFilter({ filters, setFilters, allowAll = true }) {
       {allowAll && activeMonth && <button type="button" className="text-link month-clear-btn" aria-label="Tampilkan semua bulan" onClick={() => setFilters({ ...filters, month: "", startDate: "", endDate: "" })}>Semua</button>}
     </div>
     <div className="month-stepper">
-      <button type="button" className="month-stepper-btn" aria-label="Bulan sebelumnya" onClick={() => stepMonth(-1)}><ChevronLeft aria-hidden="true" /></button>
+      <button type="button" className="month-stepper-btn" data-step-dir="prev" aria-label="Bulan sebelumnya" onClick={() => stepMonth(-1)}><ChevronLeft aria-hidden="true" /></button>
       <div className="month-picker-display">
         <span key={`full:${activeMonth}`} data-dir={dir || undefined} className="month-picker-label month-picker-label-full" aria-hidden="true">{labelText}</span>
         <span key={`short:${activeMonth}`} data-dir={dir || undefined} className="month-picker-label month-picker-label-short" aria-hidden="true">{shortLabelText}</span>
         <input id={inputId} name="month" className="month-picker-native" aria-label="Bulan" type="month" value={activeMonth} onClick={(event) => { try { event.currentTarget.showPicker?.(); } catch {} }} onChange={(event) => setFilters({ ...filters, month: event.target.value, startDate: "", endDate: "" })} />
       </div>
-      <button type="button" className="month-stepper-btn" aria-label="Bulan berikutnya" onClick={() => stepMonth(1)}><ChevronRight aria-hidden="true" /></button>
+      <button type="button" className="month-stepper-btn" data-step-dir="next" aria-label="Bulan berikutnya" onClick={() => stepMonth(1)}><ChevronRight aria-hidden="true" /></button>
     </div>
   </div>;
 }
@@ -3413,9 +3481,19 @@ function downloadFile(filename, content, type) {
   URL.revokeObjectURL(url);
 }
 
+const toastTimers = new WeakMap();
+let toastSeq = 0;
+
 function toast(setMessage, text) {
-  setMessage(text);
-  setTimeout(() => setMessage(""), 3500);
+  if (typeof clearTimeout === "function") clearTimeout(toastTimers.get(setMessage));
+  const id = ++toastSeq;
+  setMessage({ id, text });
+  if (typeof setTimeout === "function") {
+    toastTimers.set(setMessage, setTimeout(() => {
+      toastTimers.delete(setMessage);
+      setMessage((current) => (typeof current === "object" && current !== null && current.id === id) ? "" : current);
+    }, 3500));
+  }
 }
 
 function sleep(ms) {

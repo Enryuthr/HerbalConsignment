@@ -1,4 +1,4 @@
-const SHELL_CACHE = "herbal-shell-2026-12-09.4";
+const SHELL_CACHE = "herbal-shell-2026-12-09.5";
 
 function isShellAsset(pathname) {
   return pathname.startsWith("/assets/") || pathname === "/manifest.webmanifest" || pathname.startsWith("/icons/");

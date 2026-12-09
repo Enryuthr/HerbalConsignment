@@ -176,11 +176,14 @@ assert.match(pharmacyProfitHtml, /Pengeluaran usaha bersama belum dialokasikan k
 assert.match(pharmacyProfitHtml, /data-label="Pengeluaran \(Rp\)">Belum dialokasikan<\/td>/);
 assert.match(pharmacyProfitHtml, /<span class="metric-status">Belum dialokasikan<\/span>/, "An unallocated expense reads as a status in the summary card");
 assert.match(pharmacyProfitHtml, /data-label="Keuntungan \(Rp\)">Rp\s*14\.000<\/td>/);
-const chartDisclosures = [...pages.Dashboard.matchAll(/<details class="panel dashboard-chart"[^>]*>/g)].map((match) => match[0]);
-assert.match(pages.Dashboard, /<details class="panel dashboard-average" aria-labelledby="dashboard-average-title"><summary[^>]*><h3[^>]*>Rata-rata bulanan<\/h3>/);
-assert.equal(chartDisclosures.length, 9, "All charts remain available as compact disclosures");
-assert.ok(chartDisclosures.every((tag) => !/\bopen\b/.test(tag)), "Charts start collapsed");
+const analyticsTabs = [...pages.Dashboard.matchAll(/role="tab" id="dashboard-([a-z-]+)-tab"/g)].map((match) => match[1]);
+assert.deepEqual(analyticsTabs, ["sales", "profit", "cash", "stock", "average", "products", "product-profit", "pharmacies", "outstanding", "expenses"], "All 9 charts and Rata-rata bulanan remain directly accessible in the unified analytics explorer");
+assert.equal((pages.Dashboard.match(/<details class="panel dashboard-chart"/g) || []).length, 0, "Charts no longer clump into 9 separate collapsed disclosure cards");
+const averageHtml = renderToStaticMarkup(React.createElement(ui.Dashboard, { ...props, insight: "average" }));
+assert.match(averageHtml, /<h3[^>]*>Rata-rata bulanan<\/h3>/);
+assert.match(averageHtml, /dashboard-average-values/);
 assert.equal((pages.Dashboard.match(/<details class="metric-breakdown">/g) || []).length, 6, "Headline values stay visible in the six tappable cards");
+assert.match(pages.Dashboard, /<section class="panel dashboard-stock-watch[^"]*" aria-label="Perhatian stok">/);
 assert.match(pages.Dashboard, /<details class="panel attention-panel dashboard-stock-queues"[^>]*><summary/);
 assert.match(pages.Dashboard, /Stok 3 bulan ke atas<\/h3><small class="muted">Kiriman Juni 2026<\/small><\/div><span class="chart-period" aria-live="polite">0 unit<\/span>/);
 const agedDashboard = renderToStaticMarkup(React.createElement(ui.Dashboard, {
@@ -212,14 +215,21 @@ assert.equal((pages.Dashboard.match(/<article class="metric /g) || []).length, 6
 assert.match(pages.Dashboard, /<small class="metric-caption">0 pengiriman · 0 unit<br\/><b>Rp\s*0<\/b> harga beli<\/small>/);
 const deliveryMonthDashboard = renderToStaticMarkup(React.createElement(ui.Dashboard, { ...props, filters: { month: "2026-08", pharmacyId: "a" } }));
 assert.match(deliveryMonthDashboard, /<small class="metric-caption">1 pengiriman · 20 unit<br\/><b>Rp\s*200\.000<\/b> harga beli<\/small><\/summary>/, "The shipment summary is visible before opening stock details");
-assert.equal((pages.Dashboard.match(/<svg[^>]*role="group"/g) || []).length, 4);
-assert.equal((pages.Dashboard.match(/class="chart-point"/g) || []).length, 24, "Every trend has six calendar-month points");
+let totalTrendPoints = 0;
+for (const trendId of ["sales", "profit", "cash", "stock"]) {
+  const trendPage = renderToStaticMarkup(React.createElement(ui.Dashboard, { ...props, insight: trendId }));
+  assert.equal((trendPage.match(/<svg[^>]*role="group"/g) || []).length, 1, `${trendId} trend renders its SVG chart`);
+  const points = (trendPage.match(/class="chart-point"/g) || []).length;
+  assert.equal(points, 6, `${trendId} trend has six calendar-month points`);
+  totalTrendPoints += points;
+}
+assert.equal(totalTrendPoints, 24, "All four trends cover six calendar-month points each");
 assert.doesNotMatch(pages.Dashboard, /Analisis ringkasan|NaN|Infinity/);
 assert.match(pages.Dashboard, /Kredit \/ kelebihan pembayaran/);
-assert.match(pages.Dashboard, /data-label="Keuntungan \(Rp\)">Rp\s*0<\/td>/, "Months without activity remain visible in chart details");
+assert.match(monthlyProfitHtml, /data-label="Keuntungan \(Rp\)">Rp\s*0<\/td>/, "Months without activity remain visible in chart details");
 for (const state of [{ loading: true }, { loadError: "Offline" }]) {
   const unavailable = renderToStaticMarkup(React.createElement(ui.Dashboard, { ...props, ...state }));
-  assert.doesNotMatch(unavailable, /dashboard-summary|dashboard-chart-grid|Rp/);
+  assert.doesNotMatch(unavailable, /dashboard-summary|dashboard-analytics|dashboard-stock-watch|dashboard-chart-grid|Rp/);
   assert.match(unavailable, /role="status"/);
 }
 assert.equal(reports.paymentResultingBalance(34000, 20000, 20000), 34000);
