@@ -120,7 +120,7 @@ const newRequestId = () => globalThis.crypto?.randomUUID?.() || "xxxxxxxx-xxxx-4
   const value = Math.random() * 16 | 0;
   return (char === "x" ? value : (value & 3) | 8).toString(16);
 });
-const APP_VERSION = "2026-12-09.1";
+const APP_VERSION = "2026-12-09.2";
 const money = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
 const numbers = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 });
 const ownerTabs = ["Start", "Dashboard", "Inventory", "Deliveries", "Sales", "Products", "Payments", "Collections", "Finance", "Team"];
@@ -1528,7 +1528,7 @@ function Sales({ data, filters, setFilters, run, confirmAction, userId, business
 
 function SaleForm({ data, edit, repair, defaultPharmacyId = "", clear, onSave, pendingEntries = [], onChoosePharmacy, formOpen = true }) {
   const [form, setForm, resetForm, restoredDraft, choosePharmacy] = useTransactionDraft("sale", () => edit ? saleForEdit(data, edit) : blankSale(data, defaultPharmacyId), { editId: edit?.report_id, defaultPharmacyId, onChoosePharmacy, repair });
-  const countMode = !edit && form._countMode === "shelf" ? "shelf" : "sold";
+  const countMode = edit || repair ? "sold" : form._countMode === "sold" ? "sold" : "shelf";
   const shelfCounts = form._shelfCounts && typeof form._shelfCounts === "object" ? form._shelfCounts : {};
   const stock = useMemo(() => form.pharmacy_id && form.date ? pharmacyStock(data, form.pharmacy_id, form.date) : null, [data, form.pharmacy_id, form.date]);
   const sellable = useMemo(() => {
@@ -1549,8 +1549,9 @@ function SaleForm({ data, edit, repair, defaultPharmacyId = "", clear, onSave, p
     }
     return units;
   }, [stock, data.salesItems, edit, pendingEntries, form.pharmacy_id, form.date, form.request_id]);
+  const hasSellableStock = useMemo(() => Boolean(sellable) && [...sellable.values()].some((qty) => qty > 0), [sellable]);
   const products = useMemo(() => sellable ? data.products.filter((product) => sellable.get(product.id) > 0 || form.items.some((line) => line.product_id === product.id)) : data.products, [sellable, data.products, form.items]);
-  const shelfMode = !edit && Boolean(sellable) && countMode === "shelf";
+  const shelfMode = !edit && !repair && hasSellableStock && countMode === "shelf";
   function startFresh() {
     resetForm();
   }
@@ -1650,10 +1651,11 @@ function SaleForm({ data, edit, repair, defaultPharmacyId = "", clear, onSave, p
   }}>
     {restoredDraft && <div className="wide form-note" role="status"><span>Draf dipulihkan.</span><button type="button" className="secondary" onClick={startFresh}>Mulai baru</button></div>}
     <Lookup className="wide" label="Apotek" value={form.pharmacy_id} set={choosePharmacy} options={data.pharmacies} placeholder="Cari apotek" wrapSelected required />
-    {!edit && Boolean(sellable) && <div className="wide sale-mode-switch" role="group" aria-label="Cara menghitung penjualan">
-      <button type="button" className={countMode === "sold" ? "active" : "secondary"} aria-pressed={countMode === "sold"} onClick={() => switchMode("sold")}>Jumlah terjual</button>
+    {!edit && !repair && hasSellableStock && <div className="wide sale-mode-switch" role="group" aria-label="Cara menghitung penjualan">
       <button type="button" className={countMode === "shelf" ? "active" : "secondary"} aria-pressed={countMode === "shelf"} onClick={() => switchMode("shelf")}>Hitung dari sisa di rak</button>
+      <button type="button" className={countMode === "sold" ? "active" : "secondary"} aria-pressed={countMode === "sold"} onClick={() => switchMode("sold")}>Jumlah terjual</button>
     </div>}
+    {shelfMode && <p className="wide form-hint sale-mode-hint">Masukkan jumlah fisik yang masih ada di rak apotek — unit terjual dan nilai penjualan dihitung otomatis.</p>}
     <Lines label="Produk" rows={form.items} products={products} qtyKey="quantity_sold" stock={stock} stockLimit={stockLimit} shelfMode={shelfMode} shelfCounts={shelfCounts} onShelfChange={updateShelfCount} onRemove={removeLine} set={updateLines} />
     <details className="wide transaction-extra" open={Boolean(edit || repair || restoredDraft)} onInvalidCapture={(event) => { event.currentTarget.open = true; }}><summary>Tanggal & catatan <span>{formatDisplayDate(form.date)}</span></summary><div>
       <Field label="Tanggal" type="date" value={form.date} set={(date) => setForm({ ...form, date })} required />
@@ -2359,7 +2361,7 @@ function useTransactionDraft(kind, initial, { editId, repair, defaultPharmacyId,
   const [form, setForm, resetForm, restoredDraft, moveDraft] = useFormDraft(kind, () => repair?.form || initial(), recordId);
   function choosePharmacy(pharmacy_id) {
     const pharmacyChanged = pharmacy_id !== form.pharmacy_id;
-    const next = { ...form, pharmacy_id, ...(pharmacyChanged && "_countMode" in form ? { _countMode: "sold", _shelfCounts: {} } : {}) };
+    const next = { ...form, pharmacy_id, ...(pharmacyChanged && ("_countMode" in form || "_shelfCounts" in form) ? { _shelfCounts: {} } : {}) };
     if (!editId && !repair && onChoosePharmacy && pharmacy_id && pharmacy_id !== defaultPharmacyId) {
       if (defaultPharmacyId || moveDraft(next, `new:${pharmacy_id}`)) {
         onChoosePharmacy(pharmacy_id);

@@ -191,7 +191,7 @@ export function DailyHome({ data, pharmacyId, setPharmacyId, recentIds = [], ope
       </button>
       <button type="button" disabled={loading || !pharmacy} onClick={() => openQuick("Sales", pharmacyId)}>
         <span className="daily-action-icon tone-sales" aria-hidden="true"><CircleDollarSign aria-hidden="true" /></span>
-        <span className="daily-action-copy"><span>Catat penjualan</span><small>Laporan unit terjual atau sisa di rak</small></span>
+        <span className="daily-action-copy"><span>Catat penjualan</span><small>Hitung dari sisa di rak atau jumlah terjual</small></span>
         <ChevronRight aria-hidden="true" />
       </button>
       <button type="button" disabled={loading || !pharmacy} onClick={() => openQuick("Payments", pharmacyId)}>

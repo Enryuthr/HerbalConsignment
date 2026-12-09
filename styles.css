@@ -1,4 +1,4 @@
-/* FIFA Herbal — Botanical Ledger Design System (v2026-12-09.1 · WCAG 2.1 AA Verified) */
+/* FIFA Herbal — Botanical Ledger Design System (v2026-12-09.2 · WCAG 2.1 AA Verified) */
 :root {
   color-scheme: light;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -617,6 +617,7 @@ tbody tr:focus-within td { background: color-mix(in srgb, var(--surface-soft) 62
 .form-grid, .form-grid fieldset { display: grid; gap: 16px; min-width: 0; }
 .form-grid fieldset { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; border: 0; padding: 0; margin: 0; }
 .sale-mode-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; padding: 4px; background: var(--surface-soft); border: 1px solid var(--line); border-radius: var(--control-radius); }
+.sale-mode-hint { margin: -8px 0 0; font-size: 12.5px; line-height: 1.45; }
 .sale-mode-switch button { padding: 6px 12px; background: transparent; color: var(--muted); border-color: transparent; font-weight: 500; }
 .sale-mode-switch button:hover:not(:disabled) { background: color-mix(in srgb, var(--surface) 65%, transparent); color: var(--ink); border-color: transparent; }
 .sale-mode-switch button[aria-pressed="true"], .sale-mode-switch button[aria-pressed="true"]:hover:not(:disabled) { background: var(--surface); color: var(--primary); border-color: var(--line); font-weight: 600; box-shadow: var(--shadow-card); }

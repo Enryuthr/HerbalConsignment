@@ -190,8 +190,8 @@ assert.match(mainSource, /React\.lazy\(\(\) => import\("\.\/DashboardCharts\.jsx
 assert.match(viteSource, /sw-assets\.json/, "vite.config.js must emit sw-assets.json for offline lazy-chunk precaching");
 assert.match(swSource, /sw-assets\.json/, "public/sw.js must precache lazy chunks from sw-assets.json");
 assert.match(swSource, /manifest\.webmanifest/, "public/sw.js must cache manifest.webmanifest for offline PWA shell");
-assert.equal(mainSource.match(/const APP_VERSION = "([^"]+)";/)?.[1], "2026-12-09.1");
-assert.equal(swSource.match(/const SHELL_CACHE = "herbal-shell-([^"]+)";/)?.[1], "2026-12-09.1");
+assert.equal(mainSource.match(/const APP_VERSION = "([^"]+)";/)?.[1], "2026-12-09.2");
+assert.equal(swSource.match(/const SHELL_CACHE = "herbal-shell-([^"]+)";/)?.[1], "2026-12-09.2");
 
 // --- Code Review Regression Guards ---
 assert.match(mainSource, /label="Status stok"[^>]*clearable=\{false\}/, "Inventory Status stok sentinel selector must not expose clear button");

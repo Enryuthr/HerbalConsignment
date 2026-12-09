@@ -309,9 +309,12 @@ const delivConfirmHtml = renderToStaticMarkup(React.createElement(businessCompon
 assert.doesNotMatch(delivConfirmHtml, /Rp/, "Delivery confirmation including WhatsApp URL must remain 100% Rp-free");
 assert.match(delivConfirmHtml, /Lanjut penjualan/, "Delivery confirmation must chain to sale");
 
-// SaleForm: Shelf-Count Mode toggle present when pharmacy selected
+// SaleForm: Shelf-Count Mode defaults to active for new sales with stock, while edit/repair stay in direct sold mode
 const saleFormHtml = renderToStaticMarkup(React.createElement(ui.SaleForm, { data: sampleData, defaultPharmacyId: "a1", clear: () => {}, onSave: async () => ({ ok: true }) }));
-assert.match(saleFormHtml, /Hitung dari sisa di rak/, "SaleForm must offer Shelf-Count Mode toggle");
+assert.match(saleFormHtml, /aria-pressed="true"[^>]*>Hitung dari sisa di rak<\/button>/, "SaleForm must default to Hitung dari sisa di rak for new sales");
+assert.match(saleFormHtml, /Sisa di rak \(unit\)/, "SaleForm must render shelf count input by default when pharmacy has stock");
+const saleEditHtml = renderToStaticMarkup(React.createElement(ui.SaleForm, { data: sampleData, edit: { ...sampleData.salesReports[0], report_id: sampleData.salesReports[0].id }, clear: () => {}, onSave: async () => ({ ok: true }) }));
+assert.doesNotMatch(saleEditHtml, /Sisa di rak \(unit\)/, "Editing an existing sale must stay in direct quantity sold mode");
 
 // PharmacyDetail: Pengiriman tab + clickable tel:, WhatsApp & Google Maps links
 const detailHtml = renderToStaticMarkup(React.createElement(PharmacyDetail, { data: sampleData, pharmacyId: "a1", openQuick: () => {}, Table: ui.Table, Metric: ui.Metric }));
